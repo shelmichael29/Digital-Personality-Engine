@@ -9,7 +9,8 @@ VISIBLE_SOURCE = """s.is_holdout=0 AND NOT EXISTS (
 VISIBLE_DOCUMENT = VISIBLE_SOURCE + """ AND s.rights_status NOT IN ('unknown','metadata_only')
     AND d.duplicate_of IS NULL"""
 SUBJECT_SEGMENT = """g.duplicate_of IS NULL AND g.attribution_confidence <> 'low' AND
-    ((d.media_format <> 'transcript' AND s.authored_by_subject=1)
+    ((d.media_format <> 'transcript' AND s.authored_by_subject=1 AND s.source_type NOT IN
+      ('interview_transcript','lecture','podcast_episode','video'))
     OR (d.media_format='transcript' AND s.speaker_basis IN ('labeled','single_speaker_verified')
     AND v.is_subject=1 AND g.attribution_confidence IN ('verified','high')))"""
 VISIBLE_EXCHANGE = VISIBLE_DOCUMENT + """ AND s.speaker_basis='labeled' AND NOT EXISTS (
