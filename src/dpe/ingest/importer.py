@@ -52,6 +52,15 @@ def local_import(db, path, dry=False, update=False, limit=1200, *, rights=None, 
             values = source_values(m)
             key = values["source_key"]
             urls = source_urls(m["source"])
+            if catalog:
+                catalog_identity = {"url": catalog["url"], "alt_urls": [
+                    value.strip() for value in catalog["alt_urls"].split(";") if value.strip()
+                ]}
+                for url, kind in source_urls(catalog_identity).items():
+                    if not urls or kind == "canonical" and "canonical" not in urls.values():
+                        urls.setdefault(url, kind)
+                    else:
+                        urls.setdefault(url, "alt")
             reserved = list(db.execute("SELECT * FROM holdouts WHERE subject_id=?", (m["subject_id"],)))
             def guard(hashes=(), fingerprint=None):
                 signal = holdout_signal(reserved, key, urls, hashes, fingerprint)
