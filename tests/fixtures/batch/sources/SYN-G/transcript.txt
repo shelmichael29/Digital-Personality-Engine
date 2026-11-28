@@ -1,0 +1,4 @@
+[00:00:01] HOST: Why choose heliotrope?
+[00:00:05] SUBJ: The violet gauge reads steadily.
+[00:00:10] HOST: When is the copper dial ready?
+[00:00:15] SUBJ: Wait for the second green signal.
