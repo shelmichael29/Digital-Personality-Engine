@@ -1,6 +1,7 @@
 from dpe.db.connection import subject
 from dpe.errors import DPEError
 from dpe.ingest.manifest import normalized_date
+from dpe.intake_policy import tag_slug
 from .guards import EXCHANGE_FROM, SEGMENT_FROM, SUBJECT_SEGMENT, VISIBLE_DOCUMENT, VISIBLE_EXCHANGE, VISIBLE_SOURCE
 from .query import expression
 
@@ -85,7 +86,7 @@ def source_filters(tags, start, end, types, exchange=False):
         if exchange:
             membership += " UNION SELECT tag_id FROM exchange_tags WHERE exchange_id=x.id"
         clauses.append(f"EXISTS(SELECT 1 FROM tags WHERE name=? AND id IN ({membership}))")
-        params.append(tag)
+        params.append(tag_slug(tag))
     if types:
         clauses.append("s.source_type IN (" + ",".join("?" for _ in types) + ")")
         params.extend(types)
@@ -103,6 +104,15 @@ def exchange_item(db, row):
     item["prompt"] = {"text":item["prompt"], "speaker_label":item.pop("label"),
                       "role":item.pop("role"), "locator":item.pop("prompt_locator")}
     item["answer"] = {"text":item["answer"], "locator":item.pop("answer_locator")}
+    speakers = [dict(r) for r in db.execute("""SELECT DISTINCT v.label AS speaker_label,v.role
+         FROM exchanges x JOIN segments first ON first.id=x.prompt_first_segment
+         JOIN segments last ON last.id=x.prompt_last_segment JOIN segments g ON g.document_id=x.document_id
+         JOIN speakers v ON v.id=g.speaker_id WHERE x.id=? AND g.ordinal BETWEEN first.ordinal AND last.ordinal
+         ORDER BY g.ordinal""", (item["id"],))]
+    if len(speakers) > 1:
+        item["prompt"]["speaker_label"] = None
+        item["prompt"]["role"] = None
+        item["prompt"]["speakers"] = speakers
     item["evidence_side"] = "answer"
     return item
 
