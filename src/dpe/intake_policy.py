@@ -117,6 +117,8 @@ def rights_file(path):
 def change_rights(db, sid, old, status, note, redistributable, origin):
     if not note.strip() or status not in list(Rights):
         raise DPEError(f"source {sid}: invalid rights status or empty note")
+    if old and (old["rights_status"],old["rights_note"],old["redistributable"]) == (status,note,redistributable):
+        return
     db.execute("UPDATE sources SET rights_status=?,rights_note=?,redistributable=? WHERE id=?",
                (status,note,redistributable,sid))
     insert(db, "rights_events", source_id=sid, old_status=old["rights_status"] if old else None,
