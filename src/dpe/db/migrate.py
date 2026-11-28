@@ -3,6 +3,8 @@ from pathlib import Path
 
 from dpe.errors import DPEError, IntegrityFailure
 
+from dpe.urls import normalize_url
+
 SCRIPTS = sorted((Path(__file__).parent / "migrations").glob("[0-9]*.sql"))
 VERSION = int(SCRIPTS[-1].stem.split("_")[0])
 
@@ -12,6 +14,9 @@ def version(db):
 
 
 def migrate(db):
+    db.create_function("dpe_normalize_url", 1, normalize_url, deterministic=True)
+    # SQLite requires FK enforcement off while replacing a referenced parent table.
+    db.execute("PRAGMA foreign_keys=OFF")
     db.execute("BEGIN IMMEDIATE")
     applied = []
     try:
@@ -33,10 +38,14 @@ def migrate(db):
             db.execute("INSERT INTO schema_migrations(version,name) VALUES (?,?)", (number,path.name))
             db.execute(f"PRAGMA user_version={number}")
             applied.append(number)
+        if db.execute("PRAGMA foreign_key_check").fetchone():
+            raise IntegrityFailure("migration: foreign key check failed")
         db.commit()
     except Exception:
         db.rollback()
         raise
+    finally:
+        db.execute("PRAGMA foreign_keys=ON")
     return {"applied": applied, "version": VERSION}
 
 
@@ -49,7 +58,7 @@ def check(db):
             rows = [r[0] for r in db.execute(f"PRAGMA {pragma}")]
             if rows != expected:
                 raise IntegrityFailure(f"database {pragma}: {rows}")
-        for table in ("principles_fts", "segments_fts"):
+        for table in ("principles_fts", "segments_fts", "exchanges_fts"):
             db.execute(f"INSERT INTO {table}({table},rank) VALUES('integrity-check',1)")
     except sqlite3.DatabaseError as exc:
         raise IntegrityFailure(f"database integrity: {exc}") from exc
