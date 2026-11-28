@@ -1,3 +1,7 @@
+# 0.2.0
+
+Adds local transcript batch intake, holdout reservations, audited rights assignments, explicit attribution and date basis, URL and MinHash duplicate handling, question–answer search, tags, and verbatim principle evidence. Schema migration 0002 upgrades M1 databases.
+
 # 0.2.0a1
 
 Initial SQLite schema, legacy seed migration, local text and transcript ingestion, and provenance-aware lexical search.
