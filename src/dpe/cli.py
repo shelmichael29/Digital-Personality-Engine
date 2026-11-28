@@ -7,6 +7,8 @@ from contextlib import closing
 from pathlib import Path
 
 from dpe import __version__
+from dpe.corpus_cli import corpus_command, register
+from dpe.intake import intake
 from dpe.config import db_path
 from dpe.db.connection import connect, insert, subject
 from dpe.db.migrate import VERSION, check, migrate, version
@@ -66,12 +68,17 @@ def parser():
     p = command(top, "search")
     p.add_argument("query")
     p.add_argument("--subject", required=True)
-    p.add_argument("--kind", choices=["principles","segments","all"], default="all")
+    p.add_argument("--kind", choices=["principles","segments","exchanges","all"], default="all")
     p.add_argument("--match", choices=["any","all"], default="any")
     p.add_argument("--speaker", choices=["subject","any"], default="subject")
     p.add_argument("--limit", type=int, default=8)
     p.add_argument("--exclude-inference", action="store_true")
     p.add_argument("--status", choices=list(Status), action="append", default=[])
+    p.add_argument("--tag",action="append",default=[])
+    p.add_argument("--from",dest="from_date")
+    p.add_argument("--to",dest="to_date")
+    p.add_argument("--source-type",action="append",default=[])
+    register(top,sub,command)
     return root
 
 
@@ -116,11 +123,14 @@ def dispatch(db, a):
         return seed_import(db, a.path, a.subject_name)
     if cmd == "import":
         return local_import(db, a.path, a.dry_run, a.update_source, a.max_chars)
+    if cmd in ("intake","holdout","rights","tag","exchange","principle","evidence"):
+        return corpus_command(db,a)
     subject(db, a.subject)
     if cmd == "stats":
         return stats(db, a.subject)
     if cmd == "search":
-        return search(db, a.query, a.subject, a.kind, a.limit, a.match, a.speaker, a.status, a.exclude_inference)
+        return search(db, a.query, a.subject, a.kind, a.limit, a.match, a.speaker, a.status, a.exclude_inference,
+                      a.tag,a.from_date,a.to_date,a.source_type)
     if a.action == "list":
         return [dict(r) for r in db.execute("SELECT * FROM sources WHERE subject_id=? ORDER BY source_key", (a.subject,))]
     row = db.execute("SELECT * FROM sources WHERE subject_id=? AND source_key=?", (a.subject, a.key)).fetchone()
@@ -150,6 +160,18 @@ def main(argv=None):
     try:
         a = parser().parse_args(args)
         path = db_path(getattr(a, "db", None))
+        if a.command == "intake" and a.action == "validate":
+            if path.exists():
+                with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro",uri=True)) as db:
+                    value = intake(db,a)
+            else:
+                value = intake(None,a)
+            if getattr(a,"json",False):
+                print(json.dumps(value))
+            else:
+                for issue in value["problems"]:
+                    print(" | ".join(str(issue[k]) for k in ("file","source_key","field","reason")))
+            return 0 if value["valid"] else 2
         if not path.exists() and (a.command != "db" or a.action != "migrate"):
             if a.command == "db" and a.action == "check":
                 raise IntegrityFailure(f"{path.name}: missing database")
