@@ -126,10 +126,15 @@ def change_rights(db, sid, old, status, note, redistributable, origin):
            new_redistributable=redistributable, note=note, origin=origin)
 
 
-def tag_id(db, subject, value):
+def tag_slug(value):
     name = re.sub(r"[^a-z0-9]+", "-", value.strip().lower()).strip("-")
     if not 1 <= len(name) <= 40:
         raise DPEError(f"tag {value!r}: expected 1 to 40 slug characters")
+    return name
+
+
+def tag_id(db, subject, value):
+    name = tag_slug(value)
     db.execute("INSERT OR IGNORE INTO tags(subject_id,name) VALUES(?,?)", (subject,name))
     return db.execute("SELECT id FROM tags WHERE subject_id=? AND name=?", (subject,name)).fetchone()[0]
 
