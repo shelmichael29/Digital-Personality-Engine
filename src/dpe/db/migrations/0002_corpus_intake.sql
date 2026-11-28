@@ -72,3 +72,7 @@ INSERT INTO principles_fts(principles_fts,rank) VALUES('integrity-check',1);
 ALTER TABLE principle_evidence ADD COLUMN excerpt TEXT CHECK(length(excerpt)<=300);
 
 ALTER TABLE principles ADD COLUMN review_note TEXT;
+
+CREATE TRIGGER sources_reject_new_holdout BEFORE INSERT ON sources WHEN new.is_holdout=1 BEGIN
+    SELECT RAISE(ABORT,'holdouts are never imported; reserve them with dpe holdout reserve');
+END;
