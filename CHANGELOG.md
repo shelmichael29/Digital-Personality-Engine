@@ -1,5 +1,7 @@
 # 0.2.0
 
+Schema 4 backfills passage anchors and subject-level document counts. Import and search suppress recurring boilerplate and identify the reason for containment refusals.
+
 Adds local transcript batch intake, holdout reservations, audited rights assignments, explicit attribution and date basis, URL and MinHash duplicate handling, question–answer search, tags, and verbatim principle evidence. Schema migration 0002 upgrades M1 databases.
 
 # 0.2.0a1
