@@ -30,9 +30,12 @@ def test_30_exclude_inference(seed, cli):
     assert not cli(*args, "--status", "inference", "--exclude-inference")["principles"]
 
 
-def test_31_holdout(turns, cli):
+def test_31_holdout(turns, cli, db):
     edit(turns, lambda m: m.update(is_holdout=True))
+    assert "holdouts are never imported" in cli("import",turns,code=2)
+    edit(turns, lambda m: m.update(is_holdout=False))
     cli("import", turns)
+    db.execute("UPDATE sources SET is_holdout=1")
     for kind in ["all", "principles", "segments"]:
         for speaker in ["any", "subject"]:
             result = cli(
