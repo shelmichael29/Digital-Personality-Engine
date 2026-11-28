@@ -1,5 +1,9 @@
 import csv
 import hashlib
+import json
+import os
+import subprocess
+import sys
 import shutil
 from pathlib import Path
 
@@ -10,11 +14,9 @@ from dpe.cli import main
 from dpe.db.connection import connect, insert
 from dpe.db.migrate import check, migrate
 from dpe.ingest.importer import local_import
-from dpe.ingest.normalize import digest
 from dpe.intake import inspect_batch
 from dpe.intake_policy import reserve
 from dpe.retrieval.search import search
-from dpe.seed.legacy_v01 import seed_import
 from conftest import SEED, counts, edit
 
 BATCH = Path("tests/fixtures/batch")
@@ -49,19 +51,37 @@ def register(batch,cli,**values):
 
 
 def test_42_seeded_m1_upgrade(tmp_path):
-    db = connect(tmp_path/"m1.db")
-    db.executescript(Path("src/dpe/db/migrations/0001_initial.sql").read_text())
-    db.execute("INSERT INTO schema_migrations(version,name) VALUES(1,'0001_initial.sql')")
-    db.execute("PRAGMA user_version=1")
-    seed_import(db,SEED)
-    # Seed M1 document/segment rows using the immutable M1 schema.
-    sid = db.execute("SELECT id FROM sources ORDER BY id LIMIT 1").fetchone()[0]
-    run = insert(db,"import_runs",kind="local_import",input_name="synthetic.txt",status="success")
-    text = "Synthetic copper gauge"
-    doc = insert(db,"documents",source_id=sid,original_filename="synthetic.txt",media_format="text",
-                 language="en",sha256=digest(text),byte_size=len(text),transcript_method="not_applicable",import_run_id=run)
-    insert(db,"segments",source_id=sid,document_id=doc,ordinal=1,text=text,char_start=0,char_end=len(text),
-           locator="line 1",attribution_confidence="not_applicable",content_hash=digest(text),word_count=3)
+    # Execute the actual immutable M1 importer and retrieval code against a fresh database.
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    revision = "9191e31403af5f3824f5540c30c612f1c8d6eb31"
+    paths = subprocess.check_output(["git","ls-tree","-r","--name-only",revision,"src/dpe"],text=True).splitlines()
+    for path in paths:
+        dest = legacy / path
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        dest.write_bytes(subprocess.check_output(["git","show",f"{revision}:{path}"]))
+    database = tmp_path/"m1.db"
+    def legacy_cli(*args):
+        output = subprocess.check_output(
+            [sys.executable,"-m","dpe.cli","--db",str(database),"--json",*map(str,args)],
+            env={**os.environ,"PYTHONPATH":str(legacy/"src")},cwd=legacy,text=True)
+        return json.loads(output)
+    assert legacy_cli("db","migrate")["version"] == 1
+    legacy_cli("seed","import",SEED.resolve())
+    legacy_cli("subject","add","--id","TEST-001","--name","Synthetic")
+    legacy_cli("import",Path("tests/fixtures/sample.json").resolve())
+    transcript = json.loads((BATCH/"sources/SYN-A/manifest.json").read_text())
+    transcript.update(manifest_version=1,subject_id="TEST-001")
+    transcript["source"].update(rights_status="owned_licensed")
+    for field in ("date_basis","speaker_basis"):
+        transcript["source"].pop(field)
+    path = tmp_path/"manifest.json"
+    path.write_text(json.dumps(transcript))
+    shutil.copyfile(BATCH/"sources/SYN-A/transcript.txt",tmp_path/"transcript.txt")
+    legacy_cli("import",path)
+    queries = [("copper","TEST-001"),("gauge","TEST-001"),("responsibility","JP-001")]
+    old_results = [legacy_cli("search",query,"--subject",subject) for query,subject in queries]
+    db = connect(database)
     def snapshots():
         return {t:[tuple(r) for r in db.execute(f"SELECT * FROM {t} ORDER BY 1")] for t in
                 ("subjects","subject_assets","principles","principle_evidence","sources","segments",
@@ -75,6 +95,12 @@ def test_42_seeded_m1_upgrade(tmp_path):
     after = snapshots()
     for table,rows in before.items():
         assert [r[:len(old)] for r,old in zip(after[table],rows,strict=True)] == rows
+    for (query,subject),old in zip(queries,old_results,strict=True):
+        new = search(db,query,subject)
+        for kind,items in old.items():
+            identity = "segment_id" if kind == "segments" else "principle_key"
+            assert [i[identity] for i in items] == [i[identity] for i in new[kind]]
+            assert [i["snippet"] for i in items] == [i["snippet"] for i in new[kind]]
     assert hits() == found and check(db)["fts"] == "ok"
     db.close()
 
