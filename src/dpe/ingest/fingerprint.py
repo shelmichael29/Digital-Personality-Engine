@@ -3,6 +3,8 @@
 import hashlib
 import json
 import re
+from collections import deque
+from zlib import crc32
 from bisect import bisect_left
 from functools import lru_cache
 
@@ -23,7 +25,39 @@ def signature(text):
 
 
 def signature3(text):
-    return _fingerprint(text, 3, 256)
+    sketch, count = _fingerprint(text, 3, 256)
+    if not sketch:
+        return None, count
+    return json.dumps({"sketch": json.loads(sketch), "anchors": sorted(passage_anchors(text))},
+                      separators=(",", ":")), count
+
+
+def passage_anchors(text):
+    """Winnow 128-word rolling hashes over 64 successive positions."""
+    block, span = 128, 64
+    mask = (1 << 64) - 1
+    base = 1000003
+    outgoing = pow(base, block, 1 << 64)
+    words = deque()
+    minima = deque()
+    anchors = set()
+    rolling = 0
+    for i, word in enumerate(re.finditer(r"\w+", text.casefold())):
+        token = crc32(word.group().encode())
+        words.append(token)
+        rolling = (rolling * base + token) & mask
+        if len(words) > block:
+            rolling = (rolling - outgoing * words.popleft()) & mask
+        if len(words) < block:
+            continue
+        while minima and minima[-1][1] >= rolling:
+            minima.pop()
+        minima.append((i, rolling))
+        if minima[0][0] <= i - span:
+            minima.popleft()
+        if i >= block + span - 2:
+            anchors.add(minima[0][1])
+    return anchors
 
 
 def _fingerprint(text, width, permutations):
@@ -55,7 +89,14 @@ def _fingerprint(text, width, permutations):
 
 @lru_cache(maxsize=1024)
 def _values(signature):
-    return json.loads(signature)
+    data = json.loads(signature)
+    return data["sketch"] if isinstance(data, dict) else data
+
+
+@lru_cache(maxsize=1024)
+def _anchors(signature):
+    data = json.loads(signature)
+    return frozenset(data.get("anchors", ())) if isinstance(data, dict) else frozenset()
 
 
 def similar(left, right):
@@ -78,6 +119,8 @@ def holdout_overlap(left, nleft, right, nright):
     j, c1, c2 = scores(left, nleft, right, nright)
     if j >= HOLDOUT_JACCARD:
         return "minhash3-jaccard"
+    if left and right and not _anchors(left).isdisjoint(_anchors(right)):
+        return "containment"
     if max(c1, c2) >= HOLDOUT_CONTAINMENT:
         return "containment"
     return None
