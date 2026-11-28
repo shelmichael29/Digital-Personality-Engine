@@ -3,6 +3,7 @@ from pathlib import Path
 
 from dpe.errors import DPEError, IntegrityFailure
 
+from dpe.ingest.fingerprint import signature3
 from dpe.urls import normalize_url
 
 SCRIPTS = sorted((Path(__file__).parent / "migrations").glob("[0-9]*.sql"))
@@ -44,6 +45,11 @@ def migrate(db):
                     sql = ""
             if sql.strip():
                 raise ValueError(f"{path.name}: incomplete SQL")
+            if number == 3:
+                for (doc,) in db.execute("SELECT id FROM documents ORDER BY id"):
+                    rows = db.execute("SELECT text FROM segments WHERE document_id=? ORDER BY ordinal", (doc,))
+                    fingerprint, count = signature3(" ".join(r[0] for r in rows))
+                    db.execute("UPDATE documents SET minhash3=?,shingles3=? WHERE id=?", (fingerprint,count,doc))
             db.execute("INSERT INTO schema_migrations(version,name) VALUES (?,?)", (number,path.name))
             db.execute(f"PRAGMA user_version={number}")
             applied.append(number)
