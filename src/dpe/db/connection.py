@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from dpe.errors import DPEError
 from dpe.ingest.fingerprint import similar
+from dpe.urls import normalize_url
 
 
 def now():
@@ -13,6 +14,7 @@ def now():
 
 def connect(path):
     db = sqlite3.connect(path, isolation_level=None)
+    db.create_function("dpe_normalize_url", 1, normalize_url, deterministic=True)
     db.create_function("dpe_similar", 2, similar, deterministic=True)
     db.row_factory = sqlite3.Row
     try:
