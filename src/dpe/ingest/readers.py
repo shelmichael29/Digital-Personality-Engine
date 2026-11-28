@@ -24,7 +24,11 @@ def transcript(text, speakers, method, limit, name):
             continue
         label = m[4].strip()
         if label not in speakers:
-            raise DPEError(f"{name} line {line_no}: unmapped speaker {label}")
+            raise DPEError(
+                f"{name} line {line_no}: unmapped speaker {label} — if this line is prose, "
+                "not a speaker label, prefix it with the current speaker's label or lowercase "
+                "the first word"
+            )
         time = None if m[1] is None else (
             int(m[1])*3600 + int(m[2])*60 + int(m[3]))*1000
         if m[5]:
