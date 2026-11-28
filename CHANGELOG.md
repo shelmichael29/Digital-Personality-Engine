@@ -7,3 +7,5 @@ Adds local transcript batch intake, holdout reservations, audited rights assignm
 Initial SQLite schema, legacy seed migration, local text and transcript ingestion, and provenance-aware lexical search.
 
 M1 pre-release databases are disposable. To recover an affected database, delete it and re-import from the original sources. Any future schema migration needed to repair existing data belongs in M2.
+
+Round 1 adds schema 3, trigram review pairs and bidirectional holdout containment. Legacy miscellaneous text requires explicit authorship for subject evidence. Partial intake returns exit 2 with its summary; warnings use one stderr line per diagnostic.
