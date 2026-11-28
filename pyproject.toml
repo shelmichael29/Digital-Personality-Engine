@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "digital-personality-engine"
-version = "0.2.0a1"
+version = "0.2.0"
 requires-python = ">=3.11"
 dependencies = []
 
@@ -23,3 +23,7 @@ where = ["src"]
 [tool.ruff]
 extend-exclude = ["subjects/*/seed"]
 target-version = "py311"
+
+[tool.pytest.ini_options]
+addopts = "-m 'not slow'"
+markers = ["slow: generated corpus performance checks"]
