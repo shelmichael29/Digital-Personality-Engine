@@ -5,7 +5,7 @@ from pathlib import Path, PureWindowsPath
 
 from dpe.errors import DPEError
 from dpe.ingest.normalize import decode
-from dpe.models import Coverage, Media, Method, Rights, Role, SourceType
+from dpe.models import Coverage, DateBasis, Media, Method, Rights, Role, SourceType, SpeakerBasis
 
 
 def json_data(raw, name):
@@ -52,18 +52,23 @@ def normalized_date(value):
     return ["year", "month", "day"][value.count("-")]
 
 
-def validate(raw, path):
+def validate(raw, path, *, rights=None, assess_rights=True):
     m = json_data(raw, path.name)
     keys(m, "manifest", "manifest_version subject_id source files", "speakers is_holdout")
-    if type(m["manifest_version"]) is not int or m["manifest_version"] != 1:
-        raise DPEError("manifest_version: expected integer 1")
+    if type(m["manifest_version"]) is not int or m["manifest_version"] not in (1, 2):
+        raise DPEError("manifest_version: expected integer 1 or 2")
     string(m["subject_id"], "subject_id")
     s = m["source"]
+    v2 = m["manifest_version"] == 2
+    extra = " recording_date date_basis alt_urls topics speaker_basis authored_by_subject" if v2 else ""
     keys(s, "source", "source_key title source_type coverage rights_status rights_note redistributable",
-         "date_raw date_value url publisher edition identifiers coverage_note locator_note notes")
-    for field in s.keys() - {"redistributable", "identifiers", "date_value"}:
+         "date_raw date_value url publisher edition identifiers coverage_note locator_note notes" + extra)
+    if rights is not None:
+        s.update({field: rights[field] for field in ("rights_status", "rights_note", "redistributable")})
+    for field in s.keys() - {"redistributable", "identifiers", "date_value", "recording_date",
+                             "alt_urls", "topics", "authored_by_subject"}:
         string(s[field], "source." + field)
-    if not {"date_raw", "date_value"} & s.keys():
+    if not v2 and not {"date_raw", "date_value"} & s.keys():
         raise DPEError("source.date_raw/date_value: missing date")
     if s.get("date_value") is not None:
         normalized_date(s["date_value"])
@@ -72,11 +77,13 @@ def validate(raw, path):
         raise DPEError("source.identifiers: expected string mapping")
     for field, choices in [("source_type", SourceType), ("coverage", Coverage), ("rights_status", Rights)]:
         enum(s[field], choices, "source."+field)
-    if s["rights_status"] in ("unknown", "metadata_only"):
-        raise DPEError("source.rights_status: content import requires assessed content rights")
+    if assess_rights and s["rights_status"] in ("unknown", "metadata_only"):
+        raise DPEError("source.rights_status: content import requires assessed content rights; add the source to the rights file")
     for field, value in [("redistributable", s["redistributable"]), ("is_holdout", m.get("is_holdout", False))]:
         if type(value) is not bool:
             raise DPEError(f"{field}: expected boolean")
+    if m.get("is_holdout"):
+        raise DPEError("holdouts are never imported; reserve them with dpe holdout reserve")
     if not isinstance(m["files"], list) or not m["files"]:
         raise DPEError("files: expected nonempty array")
     speakers = m.get("speakers", {})
@@ -109,4 +116,40 @@ def validate(raw, path):
         if (f["format"] == "transcript") == (f["transcript_method"] == "not_applicable"):
             raise DPEError("files.transcript_method: inconsistent with format")
         string(f.get("language", "en"), "files.language")
+    if v2:
+        validate_v2(s, m["files"], speakers)
     return m
+
+
+def validate_v2(source, files, speakers):
+    formats = {f["format"] for f in files}
+    if "transcript" in formats and "speaker_basis" not in source:
+        raise DPEError("source.speaker_basis: required for transcripts")
+    if "speaker_basis" in source:
+        enum(source["speaker_basis"], SpeakerBasis, "source.speaker_basis")
+    if source.get("speaker_basis") == "single_speaker_verified":
+        kind = source["source_type"]
+        if kind not in ("lecture", "video"):
+            raise DPEError(f"single_speaker_verified not allowed for {kind}; use labeled or unlabeled")
+        if len(speakers) != 1 or next(iter(speakers.values()))["role"] != "subject":
+            raise DPEError("source.speaker_basis: verified solo requires one subject speaker")
+    if formats - {"transcript"} or "authored_by_subject" in source:
+        if type(source.get("authored_by_subject")) is not bool:
+            raise DPEError("source.authored_by_subject: expected explicit boolean")
+    for field in ("topics", "alt_urls"):
+        values = source.get(field, [])
+        if not isinstance(values, list):
+            raise DPEError(f"source.{field}: expected array")
+        for value in values:
+            string(value, "source." + field)
+    if source.get("recording_date") is not None:
+        try:
+            normalized_date(source["recording_date"])
+        except DPEError as exc:
+            raise DPEError(f"source.recording_date: {exc}") from exc
+        if source.setdefault("date_basis", "recorded") != "recorded":
+            raise DPEError("source.recording_date: date_basis must be recorded")
+    elif source.get("date_value") and "date_basis" not in source:
+        raise DPEError("source.date_basis: required with date_value")
+    enum(source.get("date_basis", "unknown"), DateBasis, "source.date_basis")
+
