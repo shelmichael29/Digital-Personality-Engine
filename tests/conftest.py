@@ -28,7 +28,7 @@ def cli(tmp_path, capsys):
         )
         output = capsys.readouterr()
         assert actual == code, output
-        if code:
+        if code and not output.out:
             assert len(output.err.strip().splitlines()) == 1
             return output.err
         return json.loads(output.out)
