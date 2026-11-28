@@ -18,6 +18,8 @@ AUTO_DUPLICATE = 0.8
 POSSIBLE_DUPLICATE = 0.4
 HOLDOUT_JACCARD = 0.5
 HOLDOUT_CONTAINMENT = 0.5
+ANCHOR_MIN_SHARED = 3
+ANCHOR_MIN_SPAN = 301 - 128
 
 
 def signature(text):
@@ -28,11 +30,12 @@ def signature3(text):
     sketch, count = _fingerprint(text, 3, 256)
     if not sketch:
         return None, count
-    return json.dumps({"sketch": json.loads(sketch), "anchors": sorted(passage_anchors(text))},
+    positions = passage_positions(text)
+    return json.dumps({"sketch": json.loads(sketch), "anchors": sorted(positions), "positions": positions},
                       separators=(",", ":")), count
 
 
-def passage_anchors(text):
+def passage_positions(text):
     """Winnow 128-word rolling hashes over 64 successive positions."""
     block, span = 128, 64
     mask = (1 << 64) - 1
@@ -40,7 +43,7 @@ def passage_anchors(text):
     outgoing = pow(base, block, 1 << 64)
     words = deque()
     minima = deque()
-    anchors = set()
+    anchors = {}
     rolling = 0
     for i, word in enumerate(re.finditer(r"\w+", text.casefold())):
         token = crc32(word.group().encode())
@@ -56,7 +59,8 @@ def passage_anchors(text):
         if minima[0][0] <= i - span:
             minima.popleft()
         if i >= block + span - 2:
-            anchors.add(minima[0][1])
+            position, anchor = minima[0]
+            anchors.setdefault(anchor, position)
     return anchors
 
 
@@ -94,7 +98,9 @@ def _values(signature):
 
 
 @lru_cache(maxsize=1024)
-def _anchors(signature):
+def anchor_set(signature):
+    if not signature:
+        return frozenset()
     data = json.loads(signature)
     return frozenset(data.get("anchors", ())) if isinstance(data, dict) else frozenset()
 
@@ -115,12 +121,16 @@ def scores(left, nleft, right, nright):
     return j, min(1.0, overlap / nleft), min(1.0, overlap / nright)
 
 
-def holdout_overlap(left, nleft, right, nright):
+def holdout_overlap(left, nleft, right, nright, boilerplate=lambda anchor: False):
     j, c1, c2 = scores(left, nleft, right, nright)
     if j >= HOLDOUT_JACCARD:
         return "minhash3-jaccard"
-    if left and right and not _anchors(left).isdisjoint(_anchors(right)):
-        return "containment"
     if max(c1, c2) >= HOLDOUT_CONTAINMENT:
-        return "containment"
+        return "containment (minhash3)"
+    shared = anchor_set(left) & anchor_set(right)
+    if len(shared) >= ANCHOR_MIN_SHARED:
+        positions = json.loads(left).get("positions", {})
+        offsets = [positions[str(a)] for a in shared if str(a) in positions and not boilerplate(a)]
+        if len(offsets) >= ANCHOR_MIN_SHARED and max(offsets) - min(offsets) >= ANCHOR_MIN_SPAN:
+            return f"containment (passage anchors: {len(offsets)} shared)"
     return None
