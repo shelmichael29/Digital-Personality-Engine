@@ -39,7 +39,10 @@ jobs:
           dpe intake validate tests/fixtures/batch || rc=$?
           test "$rc" -eq 2
           for pass in 1 2; do
-            dpe intake import tests/fixtures/batch --subject TEST-002 --rights tests/fixtures/batch/rights.csv --continue-on-error
+            rc=0
+            dpe intake import tests/fixtures/batch --subject TEST-002 --rights tests/fixtures/batch/rights.csv --continue-on-error || rc=$?
+            echo "exit=$rc"
+            test "$rc" -eq 2
           done
           dpe search heliotrope --subject TEST-002 --kind exchanges --json
           dpe search gauge --subject TEST-002 --tag bench-optics --from 2019 --to 2021
