@@ -34,8 +34,8 @@ CREATE TRIGGER exchanges_update AFTER UPDATE ON exchanges BEGIN
 END;
 UPDATE sources SET authored_by_subject=1 WHERE source_type IN ('book','book_excerpt','article','biography','research_paper') AND EXISTS(SELECT 1 FROM documents WHERE source_id=sources.id AND media_format<>'transcript');
 UPDATE sources SET speaker_basis='labeled' WHERE EXISTS(SELECT 1 FROM documents WHERE source_id=sources.id AND media_format='transcript');
-UPDATE sources SET canonical_url=dpe_normalize_url(url) WHERE url IS NOT NULL AND trim(url)<>'';
-INSERT INTO source_urls(subject_id,source_id,url,kind) SELECT subject_id,id,canonical_url,'canonical' FROM sources WHERE canonical_url IS NOT NULL;
+UPDATE sources SET canonical_url=dpe_legacy_url(url) WHERE url IS NOT NULL AND trim(url)<>'';
+INSERT INTO source_urls(subject_id,source_id,url,kind) SELECT subject_id,min(id),canonical_url,'canonical' FROM sources WHERE canonical_url IS NOT NULL GROUP BY subject_id,canonical_url;
 CREATE TABLE new_principles(id INTEGER PRIMARY KEY,
     subject_id TEXT NOT NULL REFERENCES subjects,
     principle_key TEXT NOT NULL,
