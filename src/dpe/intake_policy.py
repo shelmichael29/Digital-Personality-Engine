@@ -6,7 +6,8 @@ from pathlib import Path
 
 from dpe.db.connection import insert
 from dpe.errors import DPEError
-from dpe.db.anchors import overlap
+from dpe.db.anchors import count_document, overlap
+from dpe.retrieval.guards import VISIBLE_SOURCE
 from dpe.ingest.fingerprint import signature, signature3, similar
 from dpe.ingest.normalize import decode, normalize, read_bytes
 from dpe.models import Rights
@@ -93,6 +94,12 @@ def reserve(db, subject, path, files=None):
             insert(db, "holdouts", subject_id=subject, source_key=key, date_value=row["date_value"],
                    reason=row["reason_selected"], reserved_on=row["reserved_on"], reserved_by=row["reserved_by"],
                    **signals)
+        # Evaluate against the existing counts before replacing the subject's census.
+        visible = list(db.execute(f"""SELECT d.minhash3 FROM documents d JOIN sources s ON s.id=d.source_id
+                           WHERE s.subject_id=? AND {VISIBLE_SOURCE}""",(subject,)))
+        db.execute("DELETE FROM passage_anchor_counts WHERE subject_id=?",(subject,))
+        for (signature_value,) in visible:
+            count_document(db,subject,signature_value)
     return {"registered": len(rows)}
 
 
