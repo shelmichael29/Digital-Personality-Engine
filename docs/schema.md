@@ -155,3 +155,8 @@ The complete [0002 migration](../src/dpe/db/migrations/0002_corpus_intake.sql) d
 | exchanges, exchanges_fts | Document-bound prompt/answer segment ranges and separately indexed text columns. |
 | tags, source_tags, exchange_tags | Subject-scoped slugs and assignments with origin. |
 | principles, principle_evidence | Disputed review state and optional verbatim excerpt up to 300 characters. |
+
+
+### Migration 0003
+
+Documents and holdouts gain minhash3 and shingles3. The migration fingerprints existing documents from segments in ordinal order, inside the migration transaction. Existing holdouts can acquire trigram signals by reserving again with the original private files. The possible_duplicates table stores ordered document IDs, estimated trigram Jaccard, the larger directional containment, and creation time.
