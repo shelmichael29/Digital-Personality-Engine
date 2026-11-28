@@ -18,6 +18,7 @@ def register(top, sub, command):
         parser.add_argument("--subject",required=True)
         return parser
 
+    scoped(group("duplicates"),"list")
     batch = group("intake")
     command(batch,"validate").add_argument("path",type=Path)
     p = scoped(batch,"import")
@@ -80,6 +81,11 @@ def corpus_command(db,a):
     sid = getattr(a,"subject",None)
     if sid:
         subject(db,sid)
+    if a.command == "duplicates":
+        return [dict(r) for r in db.execute("""SELECT p.*,s.source_key AS source_a,t.source_key AS source_b
+            FROM possible_duplicates p JOIN documents a ON a.id=p.doc_a JOIN documents b ON b.id=p.doc_b
+            JOIN sources s ON s.id=a.source_id JOIN sources t ON t.id=b.source_id
+            WHERE s.subject_id=? AND t.subject_id=? ORDER BY p.doc_a,p.doc_b""",(sid,sid))]
     if a.command == "intake":
         return intake(db,a)
     if a.command == "holdout":
