@@ -123,7 +123,7 @@ def dispatch(db, a):
         return seed_import(db, a.path, a.subject_name)
     if cmd == "import":
         return local_import(db, a.path, a.dry_run, a.update_source, a.max_chars)
-    if cmd in ("intake","holdout","rights","tag","exchange","principle","evidence"):
+    if cmd in ("duplicates","intake","holdout","rights","tag","exchange","principle","evidence"):
         return corpus_command(db,a)
     subject(db, a.subject)
     if cmd == "stats":
