@@ -5,10 +5,7 @@ VISIBLE_SOURCE = """s.is_holdout=0 AND NOT EXISTS (
     h.source_key=s.source_key OR (h.url IS NOT NULL AND (h.url=s.canonical_url OR (s.url IS NOT NULL AND h.url=dpe_normalize_url(s.url)) OR EXISTS (
     SELECT 1 FROM source_urls u WHERE u.source_id=s.id AND u.url=h.url))) OR EXISTS (
     SELECT 1 FROM documents hd WHERE hd.source_id=s.id AND (h.sha256 IN (hd.sha256,hd.raw_sha256)
-    OR dpe_overlap(CASE WHEN substr(hd.minhash3,1,1)='[' AND substr(h.minhash3,1,1)='{'
-        THEN dpe_passage_signature((SELECT group_concat(text,' ') FROM
-        (SELECT text FROM segments WHERE document_id=hd.id ORDER BY ordinal)))
-        ELSE hd.minhash3 END,hd.shingles3,h.minhash3,h.shingles3) IS NOT NULL
+    OR dpe_overlap(s.subject_id,hd.minhash3,hd.shingles3,h.minhash3,h.shingles3) IS NOT NULL
     OR (h.minhash IS NOT NULL AND dpe_similar(h.minhash,hd.minhash))))))"""
 VISIBLE_DOCUMENT = VISIBLE_SOURCE + """ AND s.rights_status NOT IN ('unknown','metadata_only')
     AND d.duplicate_of IS NULL"""
