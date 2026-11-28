@@ -4,6 +4,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from dpe.warnings import warn
 from dpe.catalog import catalog_header_errors
 from dpe.errors import DPEError
 from dpe.ingest.fingerprint import signature, similar
@@ -113,6 +114,9 @@ def inspect_batch(directory, db=None, subject=None):
 
 def intake(db, args):
     prepared, issues = inspect_batch(args.path,db,getattr(args,"subject",None))
+    for issue in issues:
+        if issue["severity"] == "warning":
+            warn(issue["source_key"] or issue["file"], issue["reason"])
     errors = [i for i in issues if i["severity"] == "error"]
     if args.action == "validate":
         return {"problems":issues,"valid":not errors}
