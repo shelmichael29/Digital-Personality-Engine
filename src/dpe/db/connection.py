@@ -4,7 +4,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from dpe.errors import DPEError
-from dpe.ingest.fingerprint import holdout_overlap, signature3, similar
+from dpe.db.anchors import overlap
+from dpe.ingest.fingerprint import similar
 from dpe.db.migrate import legacy_url
 
 
@@ -15,8 +16,7 @@ def now():
 def connect(path):
     db = sqlite3.connect(path, isolation_level=None)
     db.create_function("dpe_normalize_url", 1, legacy_url, deterministic=True)
-    db.create_function("dpe_passage_signature", 1, lambda body: signature3(body or "")[0], deterministic=True)
-    db.create_function("dpe_overlap", 4, holdout_overlap, deterministic=True)
+    db.create_function("dpe_overlap", 5, lambda *args: overlap(db,*args))
     db.create_function("dpe_similar", 2, similar, deterministic=True)
     db.row_factory = sqlite3.Row
     try:
