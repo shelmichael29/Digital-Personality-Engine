@@ -1,4 +1,7 @@
+import json
 import sqlite3
+
+from dpe.db.anchors import count_document
 from pathlib import Path
 
 from dpe.errors import DPEError, IntegrityFailure
@@ -50,6 +53,22 @@ def migrate(db):
                     rows = db.execute("SELECT text FROM segments WHERE document_id=? ORDER BY ordinal", (doc,))
                     fingerprint, count = signature3(" ".join(r[0] for r in rows))
                     db.execute("UPDATE documents SET minhash3=?,shingles3=? WHERE id=?", (fingerprint,count,doc))
+            if number == 4:
+                for doc,sid,old,held in db.execute("""SELECT d.id,s.subject_id,d.minhash3,s.is_holdout
+                        OR EXISTS(SELECT 1 FROM holdouts h WHERE h.subject_id=s.subject_id AND h.source_key=s.source_key)
+                        FROM documents d JOIN sources s ON s.id=d.source_id"""):
+                    if not old or '"positions"' not in old:
+                        rows = db.execute("SELECT text FROM segments WHERE document_id=? ORDER BY ordinal",(doc,))
+                        fresh, count = signature3(" ".join(r[0] for r in rows))
+                        if fresh and old:
+                            data, previous = json.loads(fresh),json.loads(old)
+                            data["sketch"] = previous["sketch"] if isinstance(previous,dict) else previous
+                            fresh = json.dumps(data,separators=(",",":"))
+                        db.execute("UPDATE documents SET minhash3=?,shingles3=coalesce(shingles3,?) WHERE id=?",
+                                   (fresh,count,doc))
+                        old = fresh
+                    if not held:
+                        count_document(db,sid,old)
             db.execute("INSERT INTO schema_migrations(version,name) VALUES (?,?)", (number,path.name))
             db.execute(f"PRAGMA user_version={number}")
             applied.append(number)
