@@ -170,6 +170,8 @@ def main(argv=None):
                 print(json.dumps(value))
             else:
                 for issue in value["problems"]:
+                    if issue["severity"] == "warning":
+                        continue
                     print(" | ".join(str(issue[k]) for k in ("file","source_key","field","reason")))
             return 0 if value["valid"] else 2
         if not path.exists() and (a.command != "db" or a.action != "migrate"):
@@ -184,7 +186,7 @@ def main(argv=None):
                 print(json.dumps(value, ensure_ascii=False))
             else:
                 render(value)
-        return 0
+        return 2 if a.command == 'intake' and value['skipped'] else 0
     except Exception as exc:
         if "--debug" in args:
             traceback.print_exc()
