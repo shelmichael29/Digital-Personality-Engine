@@ -1,0 +1,119 @@
+[
+  {
+    "id": "S01",
+    "title": "Firing Line interview",
+    "date": "2018",
+    "url": "https://www.pbs.org/video/jordan-peterson-hreb9p/",
+    "type": "Primary interview transcript",
+    "coverage": "reviewed excerpt",
+    "locator": "Responsibility and maturation; exchange about meaning"
+  },
+  {
+    "id": "S02",
+    "title": "Sunday Times unedited interview transcript",
+    "date": "2021",
+    "url": "https://www.jordanbpeterson.com/blog/sunday-times-unedited-interview-transcript-2/",
+    "type": "Primary interview transcript",
+    "coverage": "reviewed excerpts",
+    "locator": "Opening discussion of truth; 1:20:18 discussion of meaning and responsibility"
+  },
+  {
+    "id": "S03",
+    "title": "Thought Economics interview",
+    "date": "date not confirmed",
+    "url": "https://www.jordanbpeterson.com/blog-posts/thoughteconomics/",
+    "type": "Primary interview republished on subject website",
+    "coverage": "reviewed excerpt",
+    "locator": "Questions about a well-lived life and happiness"
+  },
+  {
+    "id": "S04",
+    "title": "12 Rules for Life",
+    "date": "2018",
+    "url": "https://www.penguinrandomhouse.com/books/258237/12-rules-for-life-by-jordan-b-peterson--foreword-by-norman-doige-md-illustrated-by-ethan-van-sciver/",
+    "type": "Publisher description",
+    "coverage": "metadata and description only",
+    "locator": "Self-improvement and personal order"
+  },
+  {
+    "id": "S05",
+    "title": "Beyond Order",
+    "date": "2021",
+    "url": "https://www.penguinrandomhouse.com/books/610916/beyond-order-by-jordan-b-peterson/9780593084649/",
+    "type": "Publisher description",
+    "coverage": "metadata and description only",
+    "locator": "Limits of excessive order"
+  },
+  {
+    "id": "S06",
+    "title": "Beyond Order announcement",
+    "date": "2020",
+    "url": "https://global.penguinrandomhouse.com/announcements/dr-jordan-b-peterson-announces-the-follow-up-to-his-global-bestseller-12-rules-of-life/",
+    "type": "Publisher announcement with author statement",
+    "coverage": "reviewed excerpt",
+    "locator": "Author statement on excessive chaos and rigidity"
+  },
+  {
+    "id": "S07",
+    "title": "Maps of Meaning",
+    "date": "1999 (original)",
+    "url": "https://www.penguinrandomhouse.com/books/597643/maps-of-meaning-by-jordan-b-peterson/",
+    "type": "Publisher description of audio edition",
+    "coverage": "metadata and description only",
+    "locator": "Neuropsychology, ritual and myth"
+  },
+  {
+    "id": "S08",
+    "title": "We Who Wrestle with God",
+    "date": "2024",
+    "url": "https://www.penguinrandomhouse.com/books/714076/we-who-wrestle-with-god-by-jordan-b-peterson/9780593542545/",
+    "type": "Publisher description",
+    "coverage": "metadata and description only",
+    "locator": "Biblical narrative and conscience"
+  },
+  {
+    "id": "S09",
+    "title": "2017 Personality 01: Introduction",
+    "date": "2017",
+    "url": "https://www.youtube.com/watch?v=kYYJlNbV1OM",
+    "type": "Lecture video",
+    "coverage": "description only; not transcribed",
+    "locator": "Multiple theoretical approaches to personality"
+  },
+  {
+    "id": "S10",
+    "title": "2017 Personality 14: Introduction to Traits/Psychometrics/The Big 5",
+    "date": "2017",
+    "url": "https://www.youtube.com/watch?v=pCceO_D4AlY",
+    "type": "Lecture video",
+    "coverage": "description only; not transcribed",
+    "locator": "Trait theory"
+  },
+  {
+    "id": "S11",
+    "title": "Setting, elaborating, and reflecting on personal goals improves academic performance",
+    "date": "2010",
+    "url": "https://pubmed.ncbi.nlm.nih.gov/20230067/",
+    "type": "Coauthored peer-reviewed study",
+    "coverage": "abstract only",
+    "locator": "Written goal intervention for struggling students"
+  },
+  {
+    "id": "S12",
+    "title": "Official biography and lecture inventory",
+    "date": "undated",
+    "url": "https://www.jordanbpeterson.com/about/",
+    "type": "Official biography",
+    "coverage": "reviewed excerpt",
+    "locator": "Genesis lectures and lecture inventory"
+  },
+  {
+    "id": "S13",
+    "title": "Jordan B. Peterson podcast",
+    "date": "ongoing",
+    "url": "https://podcasts.apple.com/us/podcast/the-jordan-b-peterson-podcast/id1184022695",
+    "type": "Podcast feed",
+    "coverage": "catalog only; not transcribed",
+    "locator": "Future collection source"
+  }
+]

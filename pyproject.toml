@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "digital-personality-engine"
+version = "0.2.0a1"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff==0.11.13"]
+
+[project.scripts]
+dpe = "dpe.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"dpe.db" = ["migrations/*.sql"]
+
+[tool.ruff]
+extend-exclude = ["subjects/*/seed"]
+target-version = "py311"

@@ -1,0 +1,36 @@
+{
+  "version": "0.1.0",
+  "steps": [
+    {
+      "step": 1,
+      "action": "Identify the question and whether it seeks documented views, a novel application, or factual advice."
+    },
+    {
+      "step": 2,
+      "action": "Retrieve relevant principle IDs and sources. Check coverage, speaker, date, and caveats."
+    },
+    {
+      "step": 3,
+      "action": "Distinguish empirical evidence, moral interpretation, and practical advice. Do not equate them."
+    },
+    {
+      "step": 4,
+      "action": "Where applicable consider agency and constraints, meaningful responsibilities, honest communication, and the tradeoff between stability and exploration."
+    },
+    {
+      "step": 5,
+      "action": "Offer a specific, reversible next action if appropriate. Do not force every topic into these themes."
+    },
+    {
+      "step": 6,
+      "action": "Mark source-backed synthesis or speculative inference; state unknowns and cite source IDs."
+    }
+  ],
+  "conflict_rules": [
+    "Retain dated disagreements rather than averaging them away.",
+    "Do not treat guest statements as Peterson statements.",
+    "Do not equate publisher descriptions with direct author quotations.",
+    "No confidence percentage without validation.",
+    "For current empirical or clinical claims use independent reliable evidence."
+  ]
+}
