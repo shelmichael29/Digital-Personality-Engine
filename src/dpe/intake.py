@@ -1,4 +1,5 @@
 import csv
+import math
 import re
 from collections import Counter
 from pathlib import Path
@@ -48,6 +49,16 @@ def inspect_batch(directory, db=None, subject=None):
         if None in row or None in row.values():
             report(catalog,key,"row","wrong column count")
             continue
+        for field, converter in (("word_count", int), ("duration_min", float)):
+            if row[field]:
+                try:
+                    number = converter(row[field])
+                    if number < 0 or not math.isfinite(number):
+                        raise ValueError
+                except (ValueError, OverflowError):
+                    report(catalog,key,field,"expected a finite nonnegative number")
+        if row["completeness"] not in ("", "partial", "full"):
+            report(catalog,key,"completeness","expected full or partial")
         if keys[key] > 1:
             report(catalog,key,"source_key","duplicate source key")
         if not key or key not in folders:
