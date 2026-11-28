@@ -61,11 +61,11 @@ def validate(raw, path):
     s = m["source"]
     keys(s, "source", "source_key title source_type coverage rights_status rights_note redistributable",
          "date_raw date_value url publisher edition identifiers coverage_note locator_note notes")
-    for field in s.keys() - {"redistributable", "identifiers"}:
+    for field in s.keys() - {"redistributable", "identifiers", "date_value"}:
         string(s[field], "source." + field)
     if not {"date_raw", "date_value"} & s.keys():
         raise DPEError("source.date_raw/date_value: missing date")
-    if "date_value" in s:
+    if s.get("date_value") is not None:
         normalized_date(s["date_value"])
     if "identifiers" in s and (not isinstance(s["identifiers"], dict) or
             not all(isinstance(v, str) for v in s["identifiers"].values())):
@@ -97,8 +97,15 @@ def validate(raw, path):
             raise DPEError("files.path: must stay inside manifest directory")
         enum(f["format"], Media, "files.format")
         enum(f["transcript_method"], Method, "files.transcript_method")
-        if f["format"] == "transcript" and not speakers:
-            raise DPEError("speakers: required for transcript")
+        if f["format"] != "transcript" and s["source_type"] in (
+                "interview_transcript", "podcast_episode", "lecture", "video"):
+            raise DPEError(f"files.format: spoken source_type {s['source_type']} requires format transcript")
+        if f["format"] == "transcript":
+            if sum(info["role"] == "subject" for info in speakers.values()) != 1:
+                raise DPEError("speakers: transcript requires exactly one subject")
+            for label in speakers:
+                if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,31}", label):
+                    raise DPEError(f"speakers.label {label}: expected uppercase transcript label")
         if (f["format"] == "transcript") == (f["transcript_method"] == "not_applicable"):
             raise DPEError("files.transcript_method: inconsistent with format")
         string(f.get("language", "en"), "files.language")

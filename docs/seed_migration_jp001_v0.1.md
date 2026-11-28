@@ -29,3 +29,5 @@
 | Podcast feed | S13 | podcast_feed |
 
 All 12 seed files remain byte-identical. The imported records describe sources, without supplying passages or determining their redistribution rights.
+
+S07 notes: `Publisher description of audio edition; original publication year; URL is the audio edition`.

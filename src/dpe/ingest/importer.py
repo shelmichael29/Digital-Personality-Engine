@@ -65,9 +65,12 @@ def local_import(db, path, dry=False, update=False, limit=1200):
                 for ordinal, span in enumerate(spans(text, file, labels, limit, p.name), 1):
                     body = text[span.start:span.end]
                     h = digest(" ".join(body.lower().split()))
+                    speaker_class = None if span.label is None else m["speakers"][span.label]["role"] == "subject"
                     dup = db.execute("""SELECT g.id FROM segments g JOIN sources s ON s.id=g.source_id
-                                     WHERE s.subject_id=? AND g.content_hash=? ORDER BY g.id LIMIT 1""",
-                                     (m["subject_id"], h)).fetchone()
+                                     LEFT JOIN speakers v ON v.id=g.speaker_id
+                                     WHERE s.subject_id=? AND g.content_hash=? AND v.is_subject IS ?
+                                     ORDER BY g.id LIMIT 1""",
+                                     (m["subject_id"], h, speaker_class)).fetchone()
                     insert(db, "segments", document_id=doc, source_id=sid, ordinal=ordinal,
                            speaker_id=labels.get(span.label), text=body, char_start=span.start,
                            char_end=span.end, start_ms=span.start_ms, end_ms=span.end_ms,

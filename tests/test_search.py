@@ -62,3 +62,14 @@ def test_32_json_provenance(seed, turns, cli):
         fields | base | {"segment_id", "speaker_role", "attribution_confidence"}
         <= g.keys()
     )
+
+
+def test_35_default_attribution_for_legacy_documents(sample, cli, db):
+    cli("import", sample)
+    for kind in ("book", "book_excerpt", "article", "biography", "research_paper", "other",
+                 "interview_transcript", "lecture", "podcast_episode", "video"):
+        db.execute("UPDATE sources SET source_type=?", (kind,))
+        args = ("search", "copper", "--subject", "TEST-001")
+        assert cli(*args, "--speaker", "any")["segments"]
+        assert bool(cli(*args)["segments"]) == (kind in (
+            "book", "book_excerpt", "article", "biography", "research_paper", "other"))

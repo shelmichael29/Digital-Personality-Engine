@@ -49,3 +49,25 @@ def test_04_fts_insert_update_delete(db, sample, cli):
         db.execute(f"DELETE FROM {table}")
         assert hits("xylophone") == 0
     assert check(db)["fts"] == "ok"
+
+
+def test_38_sql_enum_lists_match_models(db):
+    import re
+    from dpe import models
+
+    fields = {
+        ("subject_assets", "kind"): models.AssetKind, ("sources", "source_type"): models.SourceType,
+        ("sources", "date_precision"): models.Precision, ("sources", "coverage"): models.Coverage,
+        ("sources", "rights_status"): models.Rights, ("sources", "acquisition_method"): models.Acquisition,
+        ("documents", "media_format"): models.Media, ("documents", "transcript_method"): models.Method,
+        ("speakers", "role"): models.Role, ("segments", "attribution_confidence"): models.Confidence,
+        ("principles", "status"): models.Status, ("principles", "review_state"): models.Review,
+        ("principle_evidence", "relation"): models.Relation, ("evaluation_cases", "case_kind"): models.CaseKind,
+        ("import_runs", "kind"): models.RunKind, ("import_runs", "status"): models.RunStatus,
+    }
+    found = {}
+    for table, sql in db.execute("SELECT name,sql FROM sqlite_master WHERE type='table'"):
+        for col, values in re.findall(r"CHECK\(\s*(\w+)\s+IN\s*\(([^)]+)\)", sql, re.I):
+            if "'" in values:
+                found[table, col] = set(re.findall(r"'([^']+)'", values))
+    assert found == {key: {entry.value for entry in enum} for key, enum in fields.items()}

@@ -59,11 +59,16 @@ def test_23_seed_mappings(db, seed):
             (key,),
         ).fetchone()
         assert tuple(row) == values
+    assert db.execute("SELECT notes FROM sources WHERE source_key='S07'").fetchone()[0] == (
+        "Publisher description of audio edition; original publication year; URL is the audio edition"
+    )
 
 
 def test_24_unchanged_seed(db, seed, cli):
     before = counts(db)
-    assert cli("seed", "import", SEED)["status"] == "unchanged"
+    repeat = cli("seed", "import", SEED)
+    assert repeat["status"] == "unchanged"
+    assert repeat["counts"] == seed["counts"]
     before["import_runs"] += 1
     assert before == counts(db)
 

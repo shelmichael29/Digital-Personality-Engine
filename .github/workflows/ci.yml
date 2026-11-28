@@ -14,3 +14,15 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: pytest -q
+
+      - name: Verify M1 command transcript
+        run: |
+          git rev-parse HEAD
+          dpe db migrate
+          dpe seed import subjects/JP-001/seed/v0.1.0
+          dpe seed import subjects/JP-001/seed/v0.1.0
+          dpe search "responsibility" --subject JP-001 --kind principles --json
+          rc=0
+          git grep -nE 'JP-001|Peterson' -- src/dpe || rc=$?
+          echo "exit=$rc"
+          test "$rc" -eq 1

@@ -5,18 +5,22 @@ from dpe.errors import DPEError
 from dpe.models import Span
 from .segment import chunks, paragraphs
 
-TURN = re.compile(r"^(?:\[(\d{2}):([0-5]\d):([0-5]\d)\]\s+)?([^\n:?\[\]]+?)(\?)?:[ \t]*(.*)$")
+TURN = re.compile(r"^(?:\[(\d{2}):([0-5]\d):([0-5]\d)\]\s+)?([A-Z][A-Z0-9_]{0,31})(\?)?:[ \t]*(.*)$")
 
 
 def transcript(text, speakers, method, limit, name):
     turns = []
-    for number, line in enumerate(re.finditer(r"[^\n]+", text), 1):
-        line_no = text.count("\n", 0, line.start()) + 1
-        m = TURN.match(line[0])
+    offset = 0
+    for line_no, line in enumerate(text.split("\n"), 1):
+        start = offset
+        offset += len(line) + 1
+        if not line:
+            continue
+        m = TURN.match(line)
         if not m:
-            if not turns or line[0].startswith("["):
+            if not turns or re.match(r"^\[\d[^]]*:", line):
                 raise DPEError(f"{name} line {line_no}: expected speaker label or valid timestamp")
-            turns[-1].end = line.end()
+            turns[-1].end = start + len(line)
             continue
         label = m[4].strip()
         if label not in speakers:
@@ -31,7 +35,7 @@ def transcript(text, speakers, method, limit, name):
                           "asr": "high", "unknown": "unknown"}[method]
         if turns:
             turns[-1].end_ms = time
-        turns.append(Span(line.start()+m.start(6), line.end(), f"line {line_no}",
+        turns.append(Span(start + m.start(6), start + len(line), f"line {line_no}",
                           label=label, confidence=confidence, start_ms=time))
         if time is not None:
             turns[-1].locator = ":".join(m.groups()[:3])

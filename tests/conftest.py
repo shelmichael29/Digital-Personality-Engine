@@ -63,7 +63,7 @@ def turns(sample):
         ]
         data["speakers"] = {
             label: dict(display_name=label, role=role)
-            for label, role in [("Finch", "subject"), ("Wren", "guest")]
+            for label, role in [("FINCH", "subject"), ("WREN", "guest")]
         }
 
     edit(sample, modify)

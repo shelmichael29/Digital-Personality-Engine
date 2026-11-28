@@ -17,12 +17,12 @@ def test_17_speaker_boundaries(turns, cli, db):
         for r in db.execute(
             "SELECT label FROM segments JOIN speakers ON speakers.id=speaker_id ORDER BY ordinal"
         )
-    ] == ["Finch", "Wren", "Finch"]
+    ] == ["FINCH", "WREN", "FINCH"]
 
 
 def test_18_uncertain_label(turns, cli, db, caplog):
     cli("import", turns)
-    assert "uncertain speaker Finch" in caplog.text
+    assert "uncertain speaker FINCH" in caplog.text
     assert (
         db.execute(
             "SELECT attribution_confidence FROM segments WHERE ordinal=3"
@@ -33,9 +33,9 @@ def test_18_uncertain_label(turns, cli, db, caplog):
 
 
 def test_19_unmapped_line(turns, cli):
-    edit(turns, lambda m: m["speakers"].pop("Wren"))
+    edit(turns, lambda m: m["speakers"].pop("WREN"))
     error = cli("import", turns, code=2)
-    assert "line 3" in error and "Wren" in error
+    assert "line 3" in error and "WREN" in error
 
 
 def test_20_attribution_guard_excludes_guest(turns, cli):
@@ -49,3 +49,31 @@ def test_20_attribution_guard_excludes_guest(turns, cli):
         ]
         == "subject"
     )
+
+
+def test_36_repeated_text_by_speaker_class(turns, cli, db):
+    path = turns.with_name("turns.txt")
+    edit(turns, lambda m: m["speakers"]["WREN"].update(role="host"))
+    path.write_text("WREN: zorblax\nFINCH: zorblax")
+    cli("import", turns)
+    hit, = cli("search", "zorblax", "--subject", "TEST-001")["segments"]
+    assert hit["speaker_role"] == "subject"
+    path.write_text("FINCH: zorblax")
+    edit(turns, lambda m: m["source"].update(source_key="SECOND"))
+    cli("import", turns)
+    row = db.execute("SELECT duplicate_of FROM segments ORDER BY id DESC LIMIT 1").fetchone()
+    assert row[0] == hit["segment_id"]
+    assert len(cli("search", "zorblax", "--subject", "TEST-001")["segments"]) == 1
+
+
+def test_37_continuation_annotations_and_errors(turns, cli, db):
+    path = turns.with_name("turns.txt")
+    body = "Yes.\nHere is the thing: it works.\n[crosstalk]"
+    path.write_text("FINCH: " + body)
+    cli("import", turns)
+    assert db.execute("SELECT text FROM segments").fetchone()[0] == body
+    for invalid, reason in [("NOTE: example", "unmapped speaker NOTE"),
+                            ("[1:2:3] FINCH: example", "timestamp")]:
+        path.write_text("FINCH: Yes.\n\n" + invalid)
+        error = cli("import", turns, "--update-source", code=2)
+        assert "line 3" in error and reason in error

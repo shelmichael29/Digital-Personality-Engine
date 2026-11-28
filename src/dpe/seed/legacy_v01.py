@@ -104,6 +104,17 @@ def seed_import(db, path, name=None):
         fingerprint = result["input_sha256"] = hash_input.hexdigest()
         if db.execute("""SELECT 1 FROM import_runs WHERE kind='seed' AND status='success'
                       AND input_sha256=?""", (fingerprint,)).fetchone():
+            result["counts"] = {"subjects": 1}
+            for table in ("subject_assets", "sources", "principles", "evaluation_cases"):
+                result["counts"][table] = db.execute(
+                    f"SELECT count(*) FROM {table} WHERE subject_id=?", (sid,)
+                ).fetchone()[0]
+            for table, parent, key in (("principle_evidence", "principles", "principle_id"),
+                                       ("evaluation_case_principles", "evaluation_cases", "case_id")):
+                result["counts"][table] = db.execute(
+                    f"SELECT count(*) FROM {table} links JOIN {parent} p ON p.id=links.{key} "
+                    "WHERE p.subject_id=?", (sid,)
+                ).fetchone()[0]
             result["status"] = "unchanged"
             return result
         if db.execute("SELECT 1 FROM subject_assets WHERE subject_id=? AND version='0.1.0'",
@@ -127,7 +138,9 @@ def seed_import(db, path, name=None):
             else:
                 value = None
             if raw.endswith(" (original)"):
-                notes += "; original publication year; linked edition: " + s["type"]
+                notes += "; original publication year"
+                if s["type"] == "Publisher description of audio edition":
+                    notes += "; URL is the audio edition"
             source_ids[key] = insert(db, "sources", subject_id=sid, source_key=key, title=s["title"],
                                      source_type=TYPES.get(s["type"], "other"), url=s["url"], date_raw=raw,
                                      date_value=value, date_precision=precision, coverage=COVERAGE[s["coverage"]],

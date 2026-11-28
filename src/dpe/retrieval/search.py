@@ -37,8 +37,9 @@ def search(db, query, sid, kind="all", limit=8, match="any", speaker="subject", 
             item["source_keys"] = list(dict.fromkeys(s["source_key"] for s in item["sources"]))
             out["principles"].append(item)
     if kind in ("all", "segments"):
-        guard = "" if speaker == "any" else """AND (d.media_format <> 'transcript' OR
-                   (v.is_subject=1 AND g.attribution_confidence IN ('verified','high')))"""
+        guard = "" if speaker == "any" else """AND ((d.media_format <> 'transcript' AND s.source_type IN
+                   ('book','book_excerpt','article','biography','research_paper','other')) OR
+                   (d.media_format='transcript' AND v.is_subject=1 AND g.attribution_confidence IN ('verified','high')))"""
         out["segments"] = [dict(r) for r in db.execute(f"""
             SELECT s.subject_id,'segment' AS kind,g.id AS segment_id,{PROVENANCE},g.locator,
             v.label AS speaker_label,v.role AS speaker_role,g.attribution_confidence,
