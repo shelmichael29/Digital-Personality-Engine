@@ -19,3 +19,8 @@ Use the raw transcript.txt SHA-256. Topics are separated by semicolons. Leave un
 3. Run `dpe intake validate DIR --json`. It reports schema, missing folders, manifest, checksum, URL and near-duplicate problems. Warnings identify unmeasured speaker statistics, suspicious recording dates and possibly multi-speaker lectures.
 4. Run `dpe intake import DIR --subject ID --rights rights.csv`. Use --dry-run for a preview and --continue-on-error to skip rejected rows. Each eligible source commits independently.
 5. Use rights set or rights apply to change access. Revocation hides content from search without erasing the source. Use exchange show to inspect the prompt, answer and locators together. Only the answer side supplies subject evidence.
+
+
+The original 128-permutation word 5-gram signature still marks duplicates automatically at estimated Jaccard 0.8. Independent 256-permutation word 3-gram signatures tolerate more word substitutions between speech recognition systems. Estimates from 0.4 inclusive to 0.8 exclusive create a human-review pair; list these with `dpe duplicates list --subject ID`. A review pair alone leaves both documents searchable.
+
+Holdouts refuse estimated trigram Jaccard of at least 0.5, or containment of at least 0.5 in either direction. For shingle counts A and B, estimated overlap is J(A+B)/(1+J). Dividing that overlap by the respective count gives directional containment, capped at 1. Re-run reserve with --files for older holdouts to add these signals. Intake exits 2 after printing its summary whenever sources are skipped.
