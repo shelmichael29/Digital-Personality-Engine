@@ -204,9 +204,17 @@ def test_56_minhash_privacy(batch,cli,db):
             assert all("crystal0" not in v for v in row if isinstance(v,str))
 
 
-def test_57_registered_after_import(batch,db,cli):
+@pytest.mark.parametrize("signal",["source_key","sha256","url","minhash"])
+def test_57_registered_after_import(batch,db,cli,signal):
     local_import(db,authorized(batch))
-    register(batch,cli,source_key="SYN-A")
+    doc = db.execute("SELECT * FROM documents").fetchone()
+    identities = {"source_key":"SYN-A", "sha256":doc["raw_sha256"],
+                  "url":"https://fixture.invalid/A", "minhash":doc["minhash"]}
+    values = {"source_key":"PRIVATE", signal:identities[signal]}
+    insert(db,"holdouts",subject_id=SID,reserved_on="2026-01-01",**values)
+    if signal == "url":
+        db.execute("DELETE FROM source_urls")
+        db.execute("UPDATE sources SET canonical_url=NULL")
     for speaker in ("any","subject"):
         assert not any(search(db,"gauge",SID,speaker=speaker).values())
 
