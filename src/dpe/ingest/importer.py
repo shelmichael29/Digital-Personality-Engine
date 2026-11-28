@@ -118,7 +118,7 @@ def local_import(db, path, dry=False, update=False, limit=1200, *, rights=None, 
                              sha256=sha, byte_size=len(data), transcript_method=file["transcript_method"],
                              import_run_id=run, minhash=fingerprint, raw_sha256=raw_sha)
                 counts["documents"] += 1
-                for ordinal, span in enumerate(spans(text, file, labels, limit, p.name), 1):
+                for ordinal, span in enumerate(spans(text, file, labels, limit, p.name, unlabeled=basis == 'unlabeled'), 1):
                     body = text[span.start:span.end]
                     h = digest(" ".join(body.lower().split()))
                     speaker_class = None if span.label is None else m["speakers"][span.label]["role"] == "subject"
