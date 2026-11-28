@@ -1,4 +1,5 @@
 import csv
+import json
 import re
 from contextlib import contextmanager
 from pathlib import Path
@@ -78,6 +79,10 @@ def reserve(db, subject, path, files=None):
             signals = {"sha256": sha, "url": url, "minhash": fingerprint, "minhash3": three, "shingles3": count}
             if old:
                 for field, value in signals.items():
+                    if field == "minhash3" and value and old[field] and old[field].startswith("["):
+                        if json.loads(old[field]) == json.loads(value)["sketch"]:
+                            db.execute("UPDATE holdouts SET minhash3=? WHERE id=?", (value,old["id"]))
+                            continue
                     if value and old[field] and old[field] != value:
                         raise DPEError(f"{key}: conflicting registered {field}")
                     if value and not old[field]:
