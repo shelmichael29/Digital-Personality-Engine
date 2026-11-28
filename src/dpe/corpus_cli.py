@@ -147,7 +147,7 @@ def corpus_command(db,a):
               WHEN d.duplicate_of IS NOT NULL OR g.duplicate_of IS NOT NULL THEN 'duplicate'
               WHEN g.attribution_confidence='low' OR s.speaker_basis='unlabeled' THEN 'low confidence'
               WHEN d.media_format='transcript' AND v.is_subject=0 THEN 'non-subject speaker'
-              WHEN NOT ({SUBJECT_SEGMENT}) THEN 'unverified attribution or authorship'
+              WHEN NOT COALESCE(({SUBJECT_SEGMENT}),0) THEN 'unverified attribution or authorship'
               ELSE NULL END AS problem
               FROM segments g {SEGMENT_FROM} WHERE g.id=?""",(sid,a.segment),
               f"segment {a.segment}: missing")
