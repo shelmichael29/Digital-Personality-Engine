@@ -1,0 +1,143 @@
+# SQLite schema, version 1
+
+Each CREATE TABLE below specifies every column, type, allowed enum value, default, key and reference. Timestamps are UTC ISO-8601. Document byte_size is the original byte count. sha256 identifies normalized UTF-8 for documents and original bytes for seed assets. Character offsets use a half-open interval. Timestamps within turns use milliseconds. Page bounds are inclusive. Duplicate references point to the first matching segment in the same subject. Natural keys resolve within their subject. Evidence connections require matching subjects. Both external-content FTS indexes maintain rowid alignment through triggers.
+
+Schema changes append a numbered migration. The migrator records applied versions alongside PRAGMA user_version in one transaction. Newer versions are refused.
+
+```sql
+CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE TABLE subjects(id TEXT PRIMARY KEY NOT NULL,
+    display_name TEXT NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    description TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE TABLE subject_assets(id INTEGER PRIMARY KEY,
+    subject_id TEXT NOT NULL REFERENCES subjects,
+    kind TEXT NOT NULL CHECK(kind IN ('profile', 'reasoning_framework', 'system_prompt', 'evaluation_protocol', 'collection_plan', 'other')),
+    version TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    content TEXT NOT NULL,
+    sha256 TEXT NOT NULL, UNIQUE(subject_id,kind,version));
+CREATE TABLE sources(id INTEGER PRIMARY KEY,
+    subject_id TEXT NOT NULL REFERENCES subjects,
+    source_key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    source_type TEXT NOT NULL CHECK(source_type IN ('book', 'book_excerpt', 'article', 'interview_transcript', 'lecture', 'podcast_episode', 'podcast_feed', 'video', 'publisher_description', 'publisher_announcement', 'research_paper', 'biography', 'other')),
+    url TEXT,
+    publisher TEXT,
+    edition TEXT,
+    identifiers_json TEXT,
+    date_raw TEXT,
+    date_value TEXT,
+    date_precision TEXT NOT NULL CHECK(date_precision IN ('day', 'month', 'year', 'unknown', 'ongoing')),
+    coverage TEXT NOT NULL CHECK(coverage IN ('full_text', 'reviewed_excerpt', 'abstract_only', 'description_only', 'metadata_only', 'catalog_only')),
+    coverage_note TEXT,
+    locator_note TEXT,
+    rights_status TEXT NOT NULL CHECK(rights_status IN ('owned_licensed', 'permission_granted', 'public_domain', 'open_license', 'personal_research_copy', 'metadata_only', 'unknown')),
+    rights_note TEXT NOT NULL,
+    redistributable INTEGER NOT NULL DEFAULT 0 CHECK(redistributable IN (0,1)),
+    acquisition_method TEXT NOT NULL CHECK(acquisition_method IN ('seed_migration', 'local_import', 'manual_entry')),
+    is_holdout INTEGER NOT NULL DEFAULT 0 CHECK(is_holdout IN (0,1)),
+    notes TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), UNIQUE(subject_id,source_key));
+CREATE TABLE import_runs(id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK(kind IN ('seed', 'local_import')),
+    input_name TEXT NOT NULL,
+    input_sha256 TEXT,
+    started_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    finished_at TEXT,
+    status TEXT NOT NULL CHECK(status IN ('success', 'failed', 'unchanged')),
+    counts_json TEXT,
+    message TEXT);
+CREATE TABLE documents(id INTEGER PRIMARY KEY,
+    source_id INTEGER NOT NULL REFERENCES sources,
+    original_filename TEXT NOT NULL,
+    media_format TEXT NOT NULL CHECK(media_format IN ('text', 'markdown', 'transcript')),
+    language TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    byte_size INTEGER NOT NULL,
+    transcript_method TEXT NOT NULL CHECK(transcript_method IN ('human', 'publisher', 'asr', 'unknown', 'not_applicable')),
+    imported_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    import_run_id INTEGER NOT NULL REFERENCES import_runs, UNIQUE(source_id,sha256), UNIQUE(id,source_id));
+CREATE TABLE speakers(id INTEGER PRIMARY KEY,
+    source_id INTEGER NOT NULL REFERENCES sources,
+    label TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('subject', 'host', 'guest', 'narrator', 'audience', 'unknown')),
+    is_subject INTEGER NOT NULL DEFAULT 0 CHECK(is_subject IN (0,1)), CHECK(is_subject=(role='subject')), UNIQUE(source_id,label), UNIQUE(id,source_id));
+CREATE TABLE segments(id INTEGER PRIMARY KEY,
+    document_id INTEGER NOT NULL REFERENCES documents,
+    source_id INTEGER NOT NULL REFERENCES sources,
+    ordinal INTEGER NOT NULL,
+    speaker_id INTEGER REFERENCES speakers,
+    text TEXT NOT NULL,
+    char_start INTEGER NOT NULL,
+    char_end INTEGER NOT NULL,
+    start_ms INTEGER,
+    end_ms INTEGER,
+    page_start INTEGER,
+    page_end INTEGER,
+    section TEXT,
+    locator TEXT NOT NULL,
+    attribution_confidence TEXT NOT NULL CHECK(attribution_confidence IN ('verified', 'high', 'low', 'unknown', 'not_applicable')),
+    content_hash TEXT NOT NULL,
+    duplicate_of INTEGER REFERENCES segments,
+    word_count INTEGER NOT NULL, UNIQUE(document_id,ordinal), FOREIGN KEY(document_id,source_id) REFERENCES documents(id,source_id), FOREIGN KEY(speaker_id,source_id) REFERENCES speakers(id,source_id), UNIQUE(id,source_id));
+CREATE INDEX segments_hash ON segments(content_hash,id);
+CREATE TABLE principles(id INTEGER PRIMARY KEY,
+    subject_id TEXT NOT NULL REFERENCES subjects,
+    principle_key TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('documented', 'publisher_summary', 'description_only', 'research_abstract', 'inference')),
+    caveat TEXT,
+    review_state TEXT NOT NULL CHECK(review_state IN ('unreviewed', 'reviewed')) DEFAULT 'unreviewed',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), UNIQUE(subject_id,principle_key));
+CREATE TABLE principle_evidence(id INTEGER PRIMARY KEY,
+    principle_id INTEGER NOT NULL REFERENCES principles,
+    source_id INTEGER NOT NULL REFERENCES sources,
+    segment_id INTEGER REFERENCES segments,
+    locator TEXT,
+    relation TEXT NOT NULL CHECK(relation IN ('supports', 'qualifies', 'contradicts')) DEFAULT 'supports',
+    note TEXT, FOREIGN KEY(segment_id,source_id) REFERENCES segments(id,source_id));
+CREATE UNIQUE INDEX evidence_unique ON principle_evidence(principle_id,source_id,IFNULL(segment_id,0));
+CREATE TABLE evaluation_cases(id INTEGER PRIMARY KEY,
+    subject_id TEXT NOT NULL REFERENCES subjects,
+    case_key TEXT NOT NULL,
+    question TEXT NOT NULL,
+    expected_behavior TEXT NOT NULL,
+    case_kind TEXT NOT NULL CHECK(case_kind IN ('smoke', 'holdout')) DEFAULT 'smoke',
+    origin TEXT NOT NULL, UNIQUE(subject_id,case_key));
+CREATE TABLE evaluation_case_principles(case_id INTEGER NOT NULL REFERENCES evaluation_cases,
+    principle_id INTEGER NOT NULL REFERENCES principles, PRIMARY KEY(case_id,principle_id));
+CREATE VIRTUAL TABLE principles_fts USING fts5(topic, summary, caveat, content='principles', tokenize='porter unicode61 remove_diacritics 2');
+CREATE TRIGGER principles_insert AFTER INSERT ON principles BEGIN
+INSERT INTO principles_fts(rowid, topic, summary, caveat) VALUES(new.id, new.topic, new.summary, new.caveat);
+END;
+CREATE TRIGGER principles_delete AFTER DELETE ON principles BEGIN
+INSERT INTO principles_fts(principles_fts, rowid, topic, summary, caveat) VALUES('delete', old.id, old.topic, old.summary, old.caveat);
+END;
+CREATE TRIGGER principles_update AFTER UPDATE ON principles BEGIN
+INSERT INTO principles_fts(principles_fts, rowid, topic, summary, caveat) VALUES('delete', old.id, old.topic, old.summary, old.caveat);
+INSERT INTO principles_fts(rowid, topic, summary, caveat) VALUES(new.id, new.topic, new.summary, new.caveat);
+END;
+
+CREATE VIRTUAL TABLE segments_fts USING fts5(text, section, content='segments', tokenize='porter unicode61 remove_diacritics 2');
+CREATE TRIGGER segments_insert AFTER INSERT ON segments BEGIN
+INSERT INTO segments_fts(rowid, text, section) VALUES(new.id, new.text, new.section);
+END;
+CREATE TRIGGER segments_delete AFTER DELETE ON segments BEGIN
+INSERT INTO segments_fts(segments_fts, rowid, text, section) VALUES('delete', old.id, old.text, old.section);
+END;
+CREATE TRIGGER segments_update AFTER UPDATE ON segments BEGIN
+INSERT INTO segments_fts(segments_fts, rowid, text, section) VALUES('delete', old.id, old.text, old.section);
+INSERT INTO segments_fts(rowid, text, section) VALUES(new.id, new.text, new.section);
+END;
+CREATE TRIGGER evidence_subject_insert BEFORE INSERT ON principle_evidence WHEN (SELECT subject_id FROM principles WHERE id=new.principle_id) <> (SELECT subject_id FROM sources WHERE id=new.source_id) BEGIN SELECT RAISE(ABORT,'principle_evidence: subject mismatch'); END;
+CREATE TRIGGER evidence_subject_update BEFORE UPDATE ON principle_evidence WHEN (SELECT subject_id FROM principles WHERE id=new.principle_id) <> (SELECT subject_id FROM sources WHERE id=new.source_id) BEGIN SELECT RAISE(ABORT,'principle_evidence: subject mismatch'); END;
+
+```

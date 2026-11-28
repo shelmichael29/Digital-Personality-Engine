@@ -1,0 +1,25 @@
+# Importing authorized local files
+Create the subject first. The complete working example is tests/fixtures/sample.json. Source keys are unique per subject. JSON keys at each level are closed to extensions.
+
+| Object | Required | Optional |
+|---|---|---|
+| Manifest | manifest_version (integer 1), subject_id, source, nonempty files | speakers, is_holdout (boolean, default false) |
+| Source | source_key, title, source_type, coverage, rights_status, rights_note, redistributable (boolean), date_raw or date_value | url, publisher, edition, identifiers (string mapping), coverage_note, locator_note, notes |
+| File | path, format, transcript_method | language (default en) |
+| Speaker label entry | display_name, role | none |
+
+Use schema.md for the enum values. Text and markdown take not_applicable as transcript_method. Supply a nonempty speakers mapping for transcripts. Date values use YYYY, YYYY-MM or YYYY-MM-DD. Raw dates preserve original language. Rights notes document the basis of permission. Unknown and metadata_only block content ingestion. Paths are relative to the manifest directory. Absolute paths, parent traversal and escaping symlinks fail validation.
+
+Transcript example with speakers Finch (subject) and Wren (guest):
+
+```text
+[00:00:02] Finch: A synthetic example.
+A continuation of the same turn.
+[00:00:07] Wren?: Another example.
+```
+
+Timestamps are optional. Each turn ends at the next turn's timestamp when available. A question mark marks low attribution and emits a warning. Human and publisher turns default to verified, ASR to high, and unknown methods to unknown. Unmapped labels fail the entire import.
+
+UTF-8 BOM is accepted. Normalization uses NFC, LF, strips trailing whitespace per line and limits consecutive blank lines to two. Markdown headings set the section. A standalone `<!-- page: 8 -->` sets the following page. Paragraphs merge within each section and page up to --max-chars (default 1200). Oversized sentences split on whitespace and then by character when necessary. Character offsets refer to normalized Unicode text.
+
+Use --dry-run for projected counts and --update-source when adding a different document to an existing key. Repeat imports retain one audit record per invocation.

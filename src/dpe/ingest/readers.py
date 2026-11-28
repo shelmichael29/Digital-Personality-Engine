@@ -1,0 +1,53 @@
+import logging
+import re
+
+from dpe.errors import DPEError
+from dpe.models import Span
+from .segment import chunks, paragraphs
+
+TURN = re.compile(r"^(?:\[(\d{2}):([0-5]\d):([0-5]\d)\]\s+)?([^\n:?\[\]]+?)(\?)?:[ \t]*(.*)$")
+
+
+def transcript(text, speakers, method, limit, name):
+    turns = []
+    for number, line in enumerate(re.finditer(r"[^\n]+", text), 1):
+        line_no = text.count("\n", 0, line.start()) + 1
+        m = TURN.match(line[0])
+        if not m:
+            if not turns or line[0].startswith("["):
+                raise DPEError(f"{name} line {line_no}: expected speaker label or valid timestamp")
+            turns[-1].end = line.end()
+            continue
+        label = m[4].strip()
+        if label not in speakers:
+            raise DPEError(f"{name} line {line_no}: unmapped speaker {label}")
+        time = None if m[1] is None else (
+            int(m[1])*3600 + int(m[2])*60 + int(m[3]))*1000
+        if m[5]:
+            confidence = "low"
+            logging.warning("%s line %d: uncertain speaker %s", name, line_no, label)
+        else:
+            confidence = {"human": "verified", "publisher": "verified",
+                          "asr": "high", "unknown": "unknown"}[method]
+        if turns:
+            turns[-1].end_ms = time
+        turns.append(Span(line.start()+m.start(6), line.end(), f"line {line_no}",
+                          label=label, confidence=confidence, start_ms=time))
+        if time is not None:
+            turns[-1].locator = ":".join(m.groups()[:3])
+    for turn in turns:
+        if turn.end_ms is not None and turn.start_ms is not None:
+            if turn.end_ms < turn.start_ms:
+                raise DPEError(f"{name} {turn.locator}: decreasing timestamp")
+            h, rem = divmod(turn.end_ms//1000, 3600)
+            minute, sec = divmod(rem, 60)
+            turn.locator += f"–{h:02}:{minute:02}:{sec:02}"
+        for a, b in chunks(text, turn.start, turn.end, limit):
+            yield Span(a, b, turn.locator, label=turn.label, confidence=turn.confidence,
+                       start_ms=turn.start_ms, end_ms=turn.end_ms)
+
+
+def spans(text, file, speakers, limit, name):
+    if file["format"] == "transcript":
+        return transcript(text, speakers, file["transcript_method"], limit, name)
+    return paragraphs(text, file["format"], limit)

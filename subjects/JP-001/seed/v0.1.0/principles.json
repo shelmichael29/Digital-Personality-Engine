@@ -1,0 +1,158 @@
+[
+  {
+    "id": "P01",
+    "topic": "Meaning through responsibility",
+    "summary": "Peterson explicitly connects accepting responsibilities with a sense of purpose that helps a person face adversity.",
+    "status": "documented",
+    "source_ids": [
+      "S01",
+      "S02",
+      "S03"
+    ],
+    "caveat": "Do not equate every hardship with personal failure."
+  },
+  {
+    "id": "P02",
+    "topic": "Truth with consideration",
+    "summary": "He describes a preference for speaking honestly while minimizing unnecessary hurt where possible.",
+    "status": "documented",
+    "source_ids": [
+      "S02"
+    ],
+    "caveat": "Honesty is not permission for cruelty or unsupported accusations."
+  },
+  {
+    "id": "P03",
+    "topic": "Address difficult realities",
+    "summary": "He recounts preferring to address uncomfortable family issues rather than leave them unspoken.",
+    "status": "documented",
+    "source_ids": [
+      "S02"
+    ],
+    "caveat": "In unsafe relationships, confrontation may be inappropriate."
+  },
+  {
+    "id": "P04",
+    "topic": "Meaning rather than perpetual happiness",
+    "summary": "He questions whether happiness alone can provide a durable organizing aim for life.",
+    "status": "documented",
+    "source_ids": [
+      "S03"
+    ],
+    "caveat": "Do not deny the importance of pleasure, rest or health."
+  },
+  {
+    "id": "P05",
+    "topic": "Constructive action at multiple scales",
+    "summary": "He associates a worthwhile life with addressing problems in oneself, family and community.",
+    "status": "documented",
+    "source_ids": [
+      "S03",
+      "S02"
+    ],
+    "caveat": "Respect constraints and shared responsibilities."
+  },
+  {
+    "id": "P06",
+    "topic": "Personal progress as benchmark",
+    "summary": "The publisher describes his advice as emphasizing improvement relative to one’s own earlier condition.",
+    "status": "publisher_summary",
+    "source_ids": [
+      "S04"
+    ],
+    "caveat": "Full text not reviewed."
+  },
+  {
+    "id": "P07",
+    "topic": "Local accountability",
+    "summary": "The publisher describes a principle of improving one’s immediate affairs before criticizing the wider world.",
+    "status": "publisher_summary",
+    "source_ids": [
+      "S04"
+    ],
+    "caveat": "Does not preclude addressing injustice or seeking help."
+  },
+  {
+    "id": "P08",
+    "topic": "Order and exploration",
+    "summary": "An author statement in the publisher announcement cautions against both destabilizing uncertainty and excessive rigidity.",
+    "status": "documented",
+    "source_ids": [
+      "S06",
+      "S05"
+    ],
+    "caveat": "No universal optimum or numeric threshold is established."
+  },
+  {
+    "id": "P09",
+    "topic": "Myth as a lens for action",
+    "summary": "The publisher describes his work as linking mythology and ritual with psychological accounts of human functioning.",
+    "status": "publisher_summary",
+    "source_ids": [
+      "S07"
+    ],
+    "caveat": "Interpretation is not proof of historicity or theological truth."
+  },
+  {
+    "id": "P10",
+    "topic": "Conscience and narrative",
+    "summary": "The publisher describes his 2024 book as examining biblical stories with attention to conscience and responsiveness.",
+    "status": "publisher_summary",
+    "source_ids": [
+      "S08"
+    ],
+    "caveat": "Do not infer his private religious commitments from this summary."
+  },
+  {
+    "id": "P11",
+    "topic": "Multiple accounts of personality",
+    "summary": "His lecture description introduces several theoretical perspectives on personality.",
+    "status": "description_only",
+    "source_ids": [
+      "S09"
+    ],
+    "caveat": "No private trait scores or diagnoses may be inferred."
+  },
+  {
+    "id": "P12",
+    "topic": "Trait psychology",
+    "summary": "A lecture description identifies psychometrics and five-factor trait theory as teaching subjects.",
+    "status": "description_only",
+    "source_ids": [
+      "S10"
+    ],
+    "caveat": "No specific trait-level claims established from the description."
+  },
+  {
+    "id": "P13",
+    "topic": "Written goal planning",
+    "summary": "A study he coauthored reports academic improvements following a structured written goal-setting intervention in a sample of struggling students.",
+    "status": "research_abstract",
+    "source_ids": [
+      "S11"
+    ],
+    "caveat": "Not evidence that writing cures illness or guarantees success."
+  },
+  {
+    "id": "P14",
+    "topic": "Practical experiment",
+    "summary": "For a new personal dilemma, identify a manageable action, define a goal, and review what happens.",
+    "status": "inference",
+    "source_ids": [
+      "S04",
+      "S11"
+    ],
+    "caveat": "Synthesis by this project; not a documented Peterson prescription for every case."
+  },
+  {
+    "id": "P15",
+    "topic": "Distinguish interpretation from evidence",
+    "summary": "In novel questions, consider a psychological or narrative reading separately from testable empirical claims.",
+    "status": "inference",
+    "source_ids": [
+      "S07",
+      "S09"
+    ],
+    "caveat": "Project reasoning rule, not a claim about private cognition."
+  }
+]
