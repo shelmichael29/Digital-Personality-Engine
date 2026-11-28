@@ -102,6 +102,7 @@ class Status(StrEnum):
 class Review(StrEnum):
     UNREVIEWED = "unreviewed"
     REVIEWED = "reviewed"
+    DISPUTED = "disputed"
 
 
 class Relation(StrEnum):
@@ -137,3 +138,39 @@ class Span:
     confidence: str = "not_applicable"
     start_ms: int | None = None
     end_ms: int | None = None
+
+
+class DateBasis(StrEnum):
+    RECORDED = "recorded"
+    PUBLISHED = "published"
+    AIRED = "aired"
+    UPLOADED = "uploaded"
+    UNKNOWN = "unknown"
+
+
+class SpeakerBasis(StrEnum):
+    LABELED = "labeled"
+    SINGLE_SPEAKER_VERIFIED = "single_speaker_verified"
+    UNLABELED = "unlabeled"
+
+
+class UrlKind(StrEnum):
+    CANONICAL = "canonical"
+    ALT = "alt"
+
+
+class Completeness(StrEnum):
+    FULL = "full"
+    PARTIAL = "partial"
+
+
+class RightsOrigin(StrEnum):
+    MANIFEST = "manifest"
+    RIGHTS_FILE = "rights_file"
+    CLI = "cli"
+
+
+class TagOrigin(StrEnum):
+    CATALOG = "catalog"
+    MANIFEST = "manifest"
+    CLI = "cli"
