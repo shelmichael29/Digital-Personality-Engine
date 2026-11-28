@@ -7,9 +7,9 @@ from dpe.db.migrate import check, migrate
 
 
 def test_01_version_and_noop(db, cli):
-    assert migrate(db) == {"applied": [], "version": 1}
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 1
-    db.execute("PRAGMA user_version=2")
+    assert migrate(db) == {"applied": [], "version": 2}
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+    db.execute("PRAGMA user_version=3")
     assert "newer" in cli("db", "migrate", code=2)
 
 
@@ -65,6 +65,15 @@ def test_38_sql_enum_lists_match_models(db):
         ("principle_evidence", "relation"): models.Relation, ("evaluation_cases", "case_kind"): models.CaseKind,
         ("import_runs", "kind"): models.RunKind, ("import_runs", "status"): models.RunStatus,
     }
+    fields.update({
+        ("sources", "date_basis"): models.DateBasis,
+        ("sources", "speaker_basis"): models.SpeakerBasis,
+        ("source_urls", "kind"): models.UrlKind,
+        ("source_metadata", "completeness"): models.Completeness,
+        ("rights_events", "origin"): models.RightsOrigin,
+        ("source_tags", "origin"): models.TagOrigin,
+        ("exchange_tags", "origin"): models.TagOrigin,
+    })
     found = {}
     for table, sql in db.execute("SELECT name,sql FROM sqlite_master WHERE type='table'"):
         for col, values in re.findall(r"CHECK\(\s*(\w+)\s+IN\s*\(([^)]+)\)", sql, re.I):
