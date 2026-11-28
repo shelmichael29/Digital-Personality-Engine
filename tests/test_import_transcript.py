@@ -20,9 +20,10 @@ def test_17_speaker_boundaries(turns, cli, db):
     ] == ["FINCH", "WREN", "FINCH"]
 
 
-def test_18_uncertain_label(turns, cli, db, caplog):
-    cli("import", turns)
-    assert "uncertain speaker FINCH" in caplog.text
+def test_18_uncertain_label(turns, cli, db, capsys):
+    from dpe.ingest.importer import local_import
+    local_import(db, turns)
+    assert capsys.readouterr().err == "warning: turns.txt: line 4: uncertain speaker FINCH\n"
     assert (
         db.execute(
             "SELECT attribution_confidence FROM segments WHERE ordinal=3"

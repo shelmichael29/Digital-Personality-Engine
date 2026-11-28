@@ -5,6 +5,7 @@ import re
 
 from dpe.db.connection import import_run, insert
 from dpe.errors import DPEError
+from dpe.intake_policy import holdout_signal, url_value
 from dpe.ingest.manifest import enum, json_data, normalized_date, string
 from dpe.ingest.normalize import decode, digest, read_bytes
 from dpe.models import Status
@@ -128,7 +129,12 @@ def seed_import(db, path, name=None):
                    version="0.1.0", filename=filename, content=decode(blobs[filename], filename),
                    sha256=digest(blobs[filename]))
         source_ids = {}
+        reserved = list(db.execute("SELECT * FROM holdouts WHERE subject_id=?", (sid,)))
         for key, s in sources.items():
+            canonical = url_value(s["url"])
+            signal = holdout_signal(reserved, key, [canonical])
+            if signal:
+                raise DPEError(f"{key}: holdout refused by {signal}")
             raw = s["date"]
             notes = s["type"]
             value = raw.removesuffix(" (original)")
@@ -142,10 +148,11 @@ def seed_import(db, path, name=None):
                 if s["type"] == "Publisher description of audio edition":
                     notes += "; URL is the audio edition"
             source_ids[key] = insert(db, "sources", subject_id=sid, source_key=key, title=s["title"],
-                                     source_type=TYPES.get(s["type"], "other"), url=s["url"], date_raw=raw,
+                                     source_type=TYPES.get(s["type"], "other"), url=s["url"], canonical_url=canonical, date_raw=raw,
                                      date_value=value, date_precision=precision, coverage=COVERAGE[s["coverage"]],
                                      coverage_note=s["coverage"], locator_note=s["locator"], rights_status="unknown",
                                      rights_note=RIGHTS_NOTE, acquisition_method="seed_migration", notes=notes)
+            insert(db, "source_urls", subject_id=sid, source_id=source_ids[key], url=canonical, kind="canonical")
         principle_ids = {}
         for key, p in principles.items():
             pid = principle_ids[key] = insert(db, "principles", subject_id=sid, principle_key=key,

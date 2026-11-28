@@ -4,6 +4,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from dpe.errors import DPEError
+from dpe.db.anchors import overlap
+from dpe.ingest.fingerprint import similar
+from dpe.db.migrate import legacy_url
 
 
 def now():
@@ -12,6 +15,9 @@ def now():
 
 def connect(path):
     db = sqlite3.connect(path, isolation_level=None)
+    db.create_function("dpe_normalize_url", 1, legacy_url, deterministic=True)
+    db.create_function("dpe_overlap", 5, lambda *args: overlap(db,*args))
+    db.create_function("dpe_similar", 2, similar, deterministic=True)
     db.row_factory = sqlite3.Row
     try:
         db.execute("CREATE VIRTUAL TABLE temp.fts_probe USING fts5(x)")

@@ -28,8 +28,8 @@ def cli(tmp_path, capsys):
         )
         output = capsys.readouterr()
         assert actual == code, output
-        if code:
-            assert len(output.err.strip().splitlines()) == 1
+        if code and not output.out:
+            assert len([line for line in output.err.splitlines() if not line.startswith("warning: ")]) == 1
             return output.err
         return json.loads(output.out)
 
@@ -75,3 +75,13 @@ def counts(db):
         name: db.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]
         for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
+
+
+@pytest.fixture
+def batch(tmp_path,cli,db):
+    path = tmp_path / "batch"
+    shutil.copytree(Path("tests/fixtures/batch"),path)
+    cli("subject","add","--id","TEST-002","--name","Synthetic")
+    return path
+
+

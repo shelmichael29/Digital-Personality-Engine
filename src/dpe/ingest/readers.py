@@ -1,4 +1,4 @@
-import logging
+from dpe.warnings import warn
 import re
 
 from dpe.errors import DPEError
@@ -8,7 +8,7 @@ from .segment import chunks, paragraphs
 TURN = re.compile(r"^(?:\[(\d{2}):([0-5]\d):([0-5]\d)\]\s+)?([A-Z][A-Z0-9_]{0,31})(\?)?:[ \t]*(.*)$")
 
 
-def transcript(text, speakers, method, limit, name):
+def transcript(text, speakers, method, limit, name, *, unlabeled=False):
     turns = []
     offset = 0
     for line_no, line in enumerate(text.split("\n"), 1):
@@ -24,12 +24,18 @@ def transcript(text, speakers, method, limit, name):
             continue
         label = m[4].strip()
         if label not in speakers:
-            raise DPEError(f"{name} line {line_no}: unmapped speaker {label}")
+            raise DPEError(
+                f"{name} line {line_no}: unmapped speaker {label} — if this line is prose, "
+                "not a speaker label, prefix it with the current speaker's label or lowercase "
+                "the first word"
+            )
         time = None if m[1] is None else (
             int(m[1])*3600 + int(m[2])*60 + int(m[3]))*1000
-        if m[5]:
+        if unlabeled:
             confidence = "low"
-            logging.warning("%s line %d: uncertain speaker %s", name, line_no, label)
+        elif m[5]:
+            confidence = "low"
+            warn(name, f"line {line_no}: uncertain speaker {label}")
         else:
             confidence = {"human": "verified", "publisher": "verified",
                           "asr": "high", "unknown": "unknown"}[method]
@@ -51,7 +57,7 @@ def transcript(text, speakers, method, limit, name):
                        start_ms=turn.start_ms, end_ms=turn.end_ms)
 
 
-def spans(text, file, speakers, limit, name):
+def spans(text, file, speakers, limit, name, *, unlabeled=False):
     if file["format"] == "transcript":
-        return transcript(text, speakers, file["transcript_method"], limit, name)
+        return transcript(text, speakers, file["transcript_method"], limit, name, unlabeled=unlabeled)
     return paragraphs(text, file["format"], limit)

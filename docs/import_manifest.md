@@ -25,3 +25,18 @@ UTF-8 BOM is accepted. Normalization uses NFC, LF, strips trailing whitespace pe
 Use --dry-run for projected counts and --update-source when adding a different document to an existing key. Repeat imports retain one audit record per invocation.
 
 Labels match `[A-Z][A-Z0-9_]{0,31}`. Exactly one mapped label has the subject role. Ordinary sentences containing a colon and bracketed annotations continue the preceding turn. Unknown uppercase labels and malformed timestamps fail validation. Interview transcripts, podcast episodes, lectures and videos require transcript format. A null date_value records unknown precision.
+
+## Version 2
+
+Use integer 2 for manifest_version. The v1 object and file fields above also apply. A v2 source may omit dates entirely. A true is_holdout is rejected in either version.
+
+| Source field | Value and use |
+|---|---|
+| speaker_basis | Required for transcripts. Use labeled for identified turns, unlabeled for uncertain speakers, or single_speaker_verified for a lecture or video with exactly one subject speaker. |
+| authored_by_subject | Required boolean for text and Markdown. Determines eligibility as subject evidence. |
+| recording_date | Year, month, or day of recording. Implies recorded basis. |
+| date_basis | recorded, published, aired, uploaded, or unknown. Required when only date_value is supplied. |
+| alt_urls | Array of alternate source URLs. |
+| topics | Array of topic names, normalized to lowercase slugs. |
+
+Unlabeled transcripts remain low confidence even when every turn has a confident-looking label. They can be inspected with the any-speaker filter. Exchanges require labeled material.

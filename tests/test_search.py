@@ -30,9 +30,15 @@ def test_30_exclude_inference(seed, cli):
     assert not cli(*args, "--status", "inference", "--exclude-inference")["principles"]
 
 
-def test_31_holdout(turns, cli):
+def test_31_holdout(turns, cli, db):
     edit(turns, lambda m: m.update(is_holdout=True))
+    assert "holdouts are never imported" in cli("import",turns,code=2)
+    edit(turns, lambda m: m.update(is_holdout=False))
     cli("import", turns)
+    db.execute("INSERT INTO holdouts(subject_id,source_key,reserved_on) VALUES('TEST-001','FIXTURE','2026-01-01')")
+    assert not any(cli("search","lanternberry","--subject","TEST-001","--speaker","any").values())
+    db.execute("DELETE FROM holdouts")
+    db.execute("UPDATE sources SET is_holdout=1")
     for kind in ["all", "principles", "segments"]:
         for speaker in ["any", "subject"]:
             result = cli(
