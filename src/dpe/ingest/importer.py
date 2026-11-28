@@ -6,7 +6,7 @@ from dpe.db.connection import import_run, insert, now, subject
 from dpe.errors import DPEError
 from dpe.intake_policy import apply_tags, change_rights, holdout_signal, source_urls
 from .exchanges import build_exchanges
-from .fingerprint import signature, similar
+from .fingerprint import AUTO_DUPLICATE, POSSIBLE_DUPLICATE, scores, signature, signature3, similar
 from .manifest import normalized_date, validate
 from .normalize import decode, digest, normalize, read_bytes
 from .readers import spans
@@ -62,8 +62,8 @@ def local_import(db, path, dry=False, update=False, limit=1200, *, rights=None, 
                     else:
                         urls.setdefault(url, "alt")
             reserved = list(db.execute("SELECT * FROM holdouts WHERE subject_id=?", (m["subject_id"],)))
-            def guard(hashes=(), fingerprint=None):
-                signal = holdout_signal(reserved, key, urls, hashes, fingerprint)
+            def guard(hashes=(), fingerprint=None, three=None, count=None):
+                signal = holdout_signal(reserved, key, urls, hashes, fingerprint, three, count)
                 if signal:
                     raise DPEError(f"{key}: holdout refused by {signal}")
             guard()
@@ -105,8 +105,9 @@ def local_import(db, path, dry=False, update=False, limit=1200, *, rights=None, 
                 text = normalize(decode(data, p.name))
                 sha = digest(text)
                 fingerprint = signature(text)
+                three, count = signature3(text)
                 raw_sha = digest(data)
-                guard((sha,raw_sha), fingerprint)
+                guard((sha,raw_sha), fingerprint, three, count)
                 if db.execute("SELECT 1 FROM documents WHERE source_id=? AND sha256=?",
                               (sid, sha)).fetchone():
                     continue
@@ -116,7 +117,7 @@ def local_import(db, path, dry=False, update=False, limit=1200, *, rights=None, 
                 doc = insert(db, "documents", source_id=sid, original_filename=p.name,
                              media_format=file["format"], language=file.get("language", "en"),
                              sha256=sha, byte_size=len(data), transcript_method=file["transcript_method"],
-                             import_run_id=run, minhash=fingerprint, raw_sha256=raw_sha)
+                             import_run_id=run, minhash=fingerprint, minhash3=three, shingles3=count, raw_sha256=raw_sha)
                 counts["documents"] += 1
                 for ordinal, span in enumerate(spans(text, file, labels, limit, p.name, unlabeled=basis == 'unlabeled'), 1):
                     body = text[span.start:span.end]
@@ -135,6 +136,11 @@ def local_import(db, path, dry=False, update=False, limit=1200, *, rights=None, 
                            content_hash=h, duplicate_of=dup[0] if dup else None,
                            word_count=len(body.split()))
                     counts["segments"] += 1
+                for other in db.execute("""SELECT d.id,d.minhash3,d.shingles3 FROM documents d
+                        JOIN sources s ON s.id=d.source_id WHERE s.subject_id=? AND d.id<?""", (m["subject_id"],doc)):
+                    j, c1, c2 = scores(three,count,other["minhash3"],other["shingles3"])
+                    if POSSIBLE_DUPLICATE <= j < AUTO_DUPLICATE:
+                        insert(db,"possible_duplicates",doc_a=other["id"],doc_b=doc,jaccard3=j,containment=max(c1,c2))
                 mark_duplicate(db, doc, m["subject_id"], fingerprint, key)
                 if basis == "labeled" and file["format"] == "transcript":
                     build_exchanges(db, sid, doc)
