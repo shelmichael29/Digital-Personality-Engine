@@ -160,3 +160,7 @@ The complete [0002 migration](../src/dpe/db/migrations/0002_corpus_intake.sql) d
 ### Migration 0003
 
 Documents and holdouts gain minhash3 and shingles3. The migration fingerprints existing documents from segments in ordinal order, inside the migration transaction. Existing holdouts can acquire trigram signals by reserving again with the original private files. The possible_duplicates table stores ordered document IDs, estimated trigram Jaccard, the larger directional containment, and creation time.
+
+### Migration 0004
+
+`passage_anchor_counts` records the number of documents containing each anchor per subject. The migration enriches legacy document signatures from segments in ordinal order and initializes the counts. Import increments each distinct anchor once per document inside its transaction. Reserving holdouts refreshes the subject’s counts. Search reads persisted signatures.
