@@ -7,9 +7,9 @@ from dpe.db.migrate import check, migrate
 
 
 def test_01_version_and_noop(db, cli):
-    assert migrate(db) == {"applied": [], "version": 2}
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 2
-    db.execute("PRAGMA user_version=3")
+    assert migrate(db) == {"applied": [], "version": 3}
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+    db.execute("PRAGMA user_version=4")
     assert "newer" in cli("db", "migrate", code=2)
 
 
