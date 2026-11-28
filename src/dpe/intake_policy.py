@@ -5,7 +5,7 @@ from pathlib import Path
 
 from dpe.db.connection import insert
 from dpe.errors import DPEError
-from dpe.ingest.fingerprint import signature, similar
+from dpe.ingest.fingerprint import holdout_overlap, signature, signature3, similar
 from dpe.ingest.normalize import decode, normalize, read_bytes
 from dpe.models import Rights
 from dpe.urls import normalize_url
@@ -64,16 +64,18 @@ def reserve(db, subject, path, files=None):
             sha = row["sha256"].lower() or None
             if sha and not re.fullmatch("[a-f0-9]{64}", sha):
                 raise DPEError(f"{key}: invalid sha256")
-            fingerprint = None
+            fingerprint = three = count = None
             if files:
                 candidate = (Path(files) / key / "transcript.txt").resolve()
                 if not candidate.is_relative_to(Path(files).resolve()):
                     raise DPEError(f"{key}: file outside holdout directory")
                 if candidate.is_file():
-                    fingerprint = signature(normalize(decode(read_bytes(candidate), key)))
+                    body = normalize(decode(read_bytes(candidate), key))
+                    fingerprint = signature(body)
+                    three, count = signature3(body)
             url = url_value(row["url"]) if row.get("url") else None
             old = db.execute("SELECT * FROM holdouts WHERE subject_id=? AND source_key=?", (subject,key)).fetchone()
-            signals = {"sha256": sha, "url": url, "minhash": fingerprint}
+            signals = {"sha256": sha, "url": url, "minhash": fingerprint, "minhash3": three, "shingles3": count}
             if old:
                 for field, value in signals.items():
                     if value and old[field] and old[field] != value:
@@ -87,16 +89,19 @@ def reserve(db, subject, path, files=None):
     return {"registered": len(rows)}
 
 
-def holdout_signal(rows, key, urls=(), hashes=(), minhash=None):
+def holdout_signal(rows, key, urls=(), hashes=(), minhash=None, three=None, count=None):
     for row in rows:
         if row["source_key"] == key:
-            return "source_key"
+            return f"source_key ({row['source_key']})"
         if row["url"] and row["url"] in urls:
-            return "url"
+            return f"url ({row['source_key']})"
         if row["sha256"] and row["sha256"] in hashes:
-            return "sha256"
+            return f"sha256 ({row['source_key']})"
         if similar(minhash, row["minhash"]):
-            return "minhash"
+            return f"minhash ({row['source_key']})"
+        signal = holdout_overlap(three,count,row["minhash3"],row["shingles3"])
+        if signal:
+            return f"{signal} ({row['source_key']})"
     return None
 
 
