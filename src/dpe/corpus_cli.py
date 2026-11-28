@@ -3,7 +3,7 @@ from pathlib import Path
 from dpe.db.connection import insert, subject
 from dpe.errors import DPEError
 from dpe.intake import intake
-from dpe.intake_policy import change_rights, reserve, rights_file, tag_id, transaction
+from dpe.intake_policy import change_rights, reserve, rights_file, tag_id, tag_slug, transaction
 from dpe.models import Relation, Review, Rights
 from dpe.retrieval.guards import SEGMENT_FROM, SUBJECT_SEGMENT, VISIBLE_DOCUMENT, VISIBLE_SOURCE
 from dpe.retrieval.search import exchange_show
@@ -118,11 +118,13 @@ def corpus_command(db,a):
                 if sid and sid != row[0]:
                     raise DPEError("exchange: subject mismatch")
                 sid,target,table,col = row[0],a.exchange,"exchange_tags","exchange_id"
-            tid = tag_id(db,sid,a.tag)
             if a.action == "add":
+                tid = tag_id(db,sid,a.tag)
                 db.execute(f"INSERT OR IGNORE INTO {table} VALUES(?,?,'cli')",(target,tid))
             else:
-                db.execute(f"DELETE FROM {table} WHERE {col}=? AND tag_id=?",(target,tid))
+                db.execute(f"""DELETE FROM {table} WHERE {col}=? AND tag_id IN
+                            (SELECT id FROM tags WHERE subject_id=? AND name=?)""",
+                           (target,sid,tag_slug(a.tag)))
         return {"tag":a.tag}
     if a.command == "principle":
         if a.action == "list":
