@@ -1,4 +1,4 @@
-# SQLite schema, version 1
+# SQLite schema, versions 1 and 2
 
 Each CREATE TABLE below specifies every column, type, allowed enum value, default, key and reference. Timestamps are UTC ISO-8601. Document byte_size is the original byte count. sha256 identifies normalized UTF-8 for documents and original bytes for seed assets. Character offsets use a half-open interval. Timestamps within turns use milliseconds. Page bounds are inclusive. Duplicate references point to the first matching segment in the same subject. Natural keys resolve within their subject. Evidence connections require matching subjects. Both external-content FTS indexes maintain rowid alignment through triggers.
 
@@ -141,3 +141,17 @@ CREATE TRIGGER evidence_subject_insert BEFORE INSERT ON principle_evidence WHEN 
 CREATE TRIGGER evidence_subject_update BEFORE UPDATE ON principle_evidence WHEN (SELECT subject_id FROM principles WHERE id=new.principle_id) <> (SELECT subject_id FROM sources WHERE id=new.source_id) BEGIN SELECT RAISE(ABORT,'principle_evidence: subject mismatch'); END;
 
 ```
+
+## Schema version 2
+
+The complete [0002 migration](../src/dpe/db/migrations/0002_corpus_intake.sql) defines the new columns, constraints, backfills, and triggers. The migrator checks foreign keys before committing the principles rebuild.
+
+| Tables | Stored information |
+|---|---|
+| sources, source_urls, source_metadata | Date and speaker basis, authorship, canonical and alternate URLs, catalog measurements and original metadata. |
+| documents | Raw and normalized hashes, 128-value MinHash, preferred document reference. |
+| holdouts | Subject-scoped keys, optional identity signals and reservation metadata. |
+| rights_events | Old and new rights, redistribution flags, note, date and origin. |
+| exchanges, exchanges_fts | Document-bound prompt/answer segment ranges and separately indexed text columns. |
+| tags, source_tags, exchange_tags | Subject-scoped slugs and assignments with origin. |
+| principles, principle_evidence | Disputed review state and optional verbatim excerpt up to 300 characters. |
