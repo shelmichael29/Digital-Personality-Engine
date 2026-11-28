@@ -13,8 +13,17 @@ def version(db):
     return db.execute("PRAGMA user_version").fetchone()[0]
 
 
+def legacy_url(value):
+    # V1 accepted arbitrary URL strings. Preserve the original field even if
+    # no normalized HTTP identity can be calculated during the upgrade.
+    try:
+        return normalize_url(value)
+    except ValueError:
+        return None
+
+
 def migrate(db):
-    db.create_function("dpe_normalize_url", 1, normalize_url, deterministic=True)
+    db.create_function("dpe_legacy_url", 1, legacy_url, deterministic=True)
     # SQLite requires FK enforcement off while replacing a referenced parent table.
     db.execute("PRAGMA foreign_keys=OFF")
     db.execute("BEGIN IMMEDIATE")
