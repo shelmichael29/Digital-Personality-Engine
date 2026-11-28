@@ -1,0 +1,269 @@
+import csv
+import hashlib
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from dpe.catalog import CATALOG_COLUMNS
+from dpe.cli import main
+from dpe.db.connection import connect, insert
+from dpe.db.migrate import check, migrate
+from dpe.ingest.importer import local_import
+from dpe.ingest.normalize import digest
+from dpe.intake import inspect_batch
+from dpe.intake_policy import reserve
+from dpe.retrieval.search import search
+from dpe.seed.legacy_v01 import seed_import
+from conftest import SEED, counts, edit
+
+BATCH = Path("tests/fixtures/batch")
+SID = "TEST-002"
+
+
+@pytest.fixture
+def batch(tmp_path,cli,db):
+    path = tmp_path / "batch"
+    shutil.copytree(BATCH,path)
+    cli("subject","add","--id",SID,"--name","Synthetic")
+    return path
+
+
+def manifest(batch,key="A"):
+    return batch / "sources" / ("SYN-" + key) / "manifest.json"
+
+
+def authorized(batch,key="A"):
+    p = manifest(batch,key)
+    edit(p,lambda m:m["source"].update(rights_status="owned_licensed"))
+    return p
+
+
+def imported(cli,batch):
+    return cli("intake","import",batch,"--subject",SID,"--rights",batch/"rights.csv","--continue-on-error")
+
+
+def register(batch,cli,**values):
+    row = dict(source_key="PRIVATE",sha256="",date_value="",reason_selected="fixture",
+               reserved_on="2026-01-01",reserved_by="fixture",url="")
+    row.update(values)
+    path = batch / "register.csv"
+    with path.open("w",newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(row))
+        writer.writeheader()
+        writer.writerow(row)
+    cli("holdout","reserve","--subject",SID,path)
+    return path
+
+
+def test_42_seeded_m1_upgrade(tmp_path):
+    db = connect(tmp_path/"m1.db")
+    db.executescript(Path("src/dpe/db/migrations/0001_initial.sql").read_text())
+    db.execute("INSERT INTO schema_migrations(version,name) VALUES(1,'0001_initial.sql')")
+    db.execute("PRAGMA user_version=1")
+    seed_import(db,SEED)
+    # Seed M1 document/segment rows using the immutable M1 schema.
+    sid = db.execute("SELECT id FROM sources ORDER BY id LIMIT 1").fetchone()[0]
+    run = insert(db,"import_runs",kind="local_import",input_name="synthetic.txt",status="success")
+    text = "Synthetic copper gauge"
+    doc = insert(db,"documents",source_id=sid,original_filename="synthetic.txt",media_format="text",
+                 language="en",sha256=digest(text),byte_size=len(text),transcript_method="not_applicable",import_run_id=run)
+    insert(db,"segments",source_id=sid,document_id=doc,ordinal=1,text=text,char_start=0,char_end=len(text),
+           locator="line 1",attribution_confidence="not_applicable",content_hash=digest(text),word_count=3)
+    def snapshots():
+        return {t:[tuple(r) for r in db.execute(f"SELECT * FROM {t} ORDER BY 1")] for t in
+                ("subjects","subject_assets","principles","principle_evidence","sources","segments",
+                 "documents","import_runs","evaluation_cases","evaluation_case_principles","speakers")}
+    def hits():
+        return [[r[0] for r in db.execute(f"SELECT rowid FROM {t} WHERE {t} MATCH ? ORDER BY rowid",(q,))]
+                for t,q in (("principles_fts","responsibility"),("segments_fts","copper"))]
+    before,found = snapshots(),hits()
+    assert all(found)
+    migrate(db)
+    after = snapshots()
+    for table,rows in before.items():
+        assert [r[:len(old)] for r,old in zip(after[table],rows,strict=True)] == rows
+    assert hits() == found and check(db)["fts"] == "ok"
+    db.close()
+
+
+def test_43_noop_and_future(db,cli):
+    assert migrate(db)["applied"] == []
+    db.execute("PRAGMA user_version=3")
+    assert "newer" in cli("db","migrate",code=2)
+
+
+def test_44_principles_fts(db,seed):
+    row = db.execute("SELECT id FROM principles ORDER BY id LIMIT 1").fetchone()
+    db.execute("UPDATE principles SET review_state='disputed',summary='frostglass' WHERE id=?",row)
+    assert db.execute("SELECT rowid FROM principles_fts WHERE principles_fts MATCH 'frostglass'").fetchone()[0] == row[0]
+    new = insert(db,"principles",subject_id="JP-001",principle_key="NEW",topic="glassneedle",
+                 summary="test",status="documented")
+    db.execute("DELETE FROM principles WHERE id=?",(new,))
+    assert not db.execute("SELECT rowid FROM principles_fts WHERE principles_fts MATCH 'glassneedle'").fetchall()
+    assert check(db)["fts"] == "ok"
+
+
+def test_45_schema_enum_parity(db):
+    from test_migrations import test_38_sql_enum_lists_match_models
+    test_38_sql_enum_lists_match_models(db)
+
+
+def test_46_v1(sample,db):
+    assert local_import(db,sample)["counts"]["segments"] == 2
+
+
+def test_47_missing_basis(batch,cli):
+    assert "speaker_basis" in cli("import",authorized(batch,"E"),code=2)
+
+
+@pytest.mark.parametrize("kind",["podcast_episode","interview_transcript"])
+def test_48_verified_solo_type(batch,cli,kind):
+    p = authorized(batch,"C")
+    edit(p,lambda m:m["source"].update(source_type=kind))
+    assert f"single_speaker_verified not allowed for {kind}" in cli("import",p,code=2)
+
+
+def test_49_unlabeled(batch,db):
+    local_import(db,authorized(batch,"B"))
+    assert not search(db,"Marshlight",SID)["segments"]
+    assert search(db,"Marshlight",SID,speaker="any")["segments"][0]["attribution_confidence"] == "low"
+
+
+def test_50_authorship(sample,cli):
+    edit(sample,lambda m:m.update(manifest_version=2))
+    edit(sample,lambda m:m["source"].update(date_basis="published",source_type="other"))
+    assert "authored_by_subject" in cli("import",sample,code=2)
+    edit(sample,lambda m:m["source"].update(authored_by_subject=False))
+    cli("import",sample)
+    assert not cli("search","copper","--subject","TEST-001")["segments"]
+
+
+def test_51_dates(batch,db):
+    p = authorized(batch)
+    edit(p,lambda m:m["source"].update(recording_date="2019-02",date_basis="recorded"))
+    local_import(db,p)
+    hit = search(db,"gauge",SID)["segments"][0]
+    assert (hit["effective_date"],hit["date_basis"]) == ("2019-02","recorded")
+
+
+def test_52_manifest_holdout(batch,cli):
+    p = authorized(batch)
+    edit(p,lambda m:m.update(is_holdout=True))
+    assert "holdouts are never imported" in cli("import",p,code=2)
+
+
+def test_53_key(batch,cli):
+    register(batch,cli,source_key="SYN-A")
+    assert "holdout refused by source_key" in cli("import",authorized(batch),code=2)
+
+
+def test_54_sha(batch,cli):
+    raw = manifest(batch).with_name("transcript.txt").read_bytes()
+    register(batch,cli,sha256=hashlib.sha256(raw).hexdigest())
+    assert "holdout refused by sha256" in cli("import",authorized(batch),code=2)
+
+
+def test_55_url(batch,cli):
+    register(batch,cli,url="https://www.youtube.com/watch?v=fixture")
+    p = authorized(batch)
+    edit(p,lambda m:m["source"].update(alt_urls=["https://youtu.be/fixture"]))
+    assert "holdout refused by url" in cli("import",p,code=2)
+
+
+def test_56_minhash_privacy(batch,cli,db):
+    private = batch/"holdout"/"PRIVATE"
+    private.mkdir()
+    body = "SUBJ: " + " ".join(f"crystal{i}" for i in range(400))
+    (private/"transcript.txt").write_text(body)
+    path = register(batch,cli)
+    reserve(db,SID,path,batch/"holdout")
+    p = authorized(batch,"B")
+    p.with_name("transcript.txt").write_text(body + " ending")
+    assert "holdout refused by minhash" in cli("import",p,code=2)
+    for table in counts(db):
+        for row in db.execute(f'SELECT * FROM "{table}"'):
+            assert all("crystal0" not in v for v in row if isinstance(v,str))
+
+
+def test_57_registered_after_import(batch,db,cli):
+    local_import(db,authorized(batch))
+    register(batch,cli,source_key="SYN-A")
+    for speaker in ("any","subject"):
+        assert not any(search(db,"gauge",SID,speaker=speaker).values())
+
+
+def test_58_holdout_directory_unread(batch,monkeypatch):
+    original = Path.open
+    def checked(path,*args,**kwargs):
+        assert batch/"holdout" not in path.parents
+        return original(path,*args,**kwargs)
+    monkeypatch.setattr(Path,"open",checked)
+    inspect_batch(batch)
+
+
+def test_59_rights(batch,db,cli):
+    result = imported(cli,batch)
+    assert "rights file" in result["skipped"]["SYN-H"]
+    assert db.execute("SELECT count(*) FROM rights_events WHERE origin='rights_file'").fetchone()[0] >= 3
+    path = batch/"limited.csv"
+    path.write_text("source_key,rights_status,rights_note,redistributable\nSYN-A,open_license,fixture,true\n")
+    cli("rights","apply","--subject",SID,path)
+    assert db.execute("SELECT new_status FROM rights_events ORDER BY id DESC").fetchone()[0] == "open_license"
+
+
+def test_60_revoke(batch,db,cli):
+    local_import(db,authorized(batch))
+    before = db.execute("SELECT count(*) FROM segments").fetchone()[0]
+    cli("rights","set","--subject",SID,"SYN-A","--status","unknown","--note","review")
+    assert not any(search(db,"gauge",SID).values())
+    assert db.execute("SELECT count(*) FROM segments").fetchone()[0] == before
+
+
+def test_61_validation_errors(batch,db):
+    shutil.rmtree(batch/"sources"/"SYN-H")
+    (batch/"sources"/"EXTRA").mkdir()
+    manifest(batch,"C").with_name("transcript.txt").write_text("SUBJ: updated")
+    before = counts(db)
+    _,issues = inspect_batch(batch,db)
+    assert {i["field"] for i in issues} >= {"source_key","url","minhash","manifest","sha256"}
+    assert all(set(i) >= {"file","source_key","field","reason"} for i in issues)
+    assert counts(db) == before
+    assert main(["--db",str(batch/"absent"),"intake","validate",str(batch)]) == 2
+
+
+def test_62_warnings(batch):
+    path = batch/"catalog.csv"
+    with path.open() as f:
+        rows = list(csv.DictReader(f))
+    for row in rows:
+        row["recording_date"] = row["date_value"]
+        row["speakers_count"] = "1"
+    with path.open("w",newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=CATALOG_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+    edit(manifest(batch,"C"),lambda m:m["source"].update(title="EP 12 | Fictional guest"))
+    _,issues = inspect_batch(batch)
+    assert {i["field"] for i in issues if i["severity"] == "warning"} == {"speaker_basis","recording_date"}
+
+
+def test_63_continue_repeat(batch,cli):
+    first = imported(cli,batch)
+    assert first["imported"] == 4 and len(first["skipped"]) == 4
+    again = imported(cli,batch)
+    assert again["unchanged"] == 4 and again["imported"] == 0
+
+
+def test_64_dry_run(batch,cli,db):
+    before = counts(db)
+    cli("intake","import",batch,"--subject",SID,"--continue-on-error","--rights",batch/"rights.csv","--dry-run")
+    assert counts(db) == before
+
+
+def test_65_metadata(batch,cli,db):
+    imported(cli,batch)
+    assert db.execute("SELECT duration_min FROM source_metadata LIMIT 1").fetchone()[0] == 50
+    assert {r[0] for r in db.execute("SELECT name FROM tags")} == {"bench-optics","measurement"}
+    assert {r[0] for r in db.execute("SELECT origin FROM source_tags")} == {"catalog"}
