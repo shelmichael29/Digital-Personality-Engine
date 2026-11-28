@@ -5,7 +5,7 @@ from dpe.errors import DPEError
 from dpe.intake import intake
 from dpe.intake_policy import change_rights, reserve, rights_file, tag_id, transaction
 from dpe.models import Relation, Review, Rights
-from dpe.retrieval.guards import SEGMENT_FROM, SUBJECT_SEGMENT, VISIBLE_DOCUMENT
+from dpe.retrieval.guards import SEGMENT_FROM, SUBJECT_SEGMENT, VISIBLE_DOCUMENT, VISIBLE_SOURCE
 from dpe.retrieval.search import exchange_show
 
 
@@ -127,8 +127,8 @@ def corpus_command(db,a):
     if a.command == "principle":
         if a.action == "list":
             return [dict(r) for r in db.execute("SELECT * FROM principles WHERE subject_id=? ORDER BY principle_key",(sid,))]
-        if not db.execute("UPDATE principles SET review_state=? WHERE subject_id=? AND principle_key=?",
-                          (a.state,sid,a.key)).rowcount:
+        if not db.execute("UPDATE principles SET review_state=?,review_note=? WHERE subject_id=? AND principle_key=?",
+                          (a.state,a.note,sid,a.key)).rowcount:
             raise DPEError(f"principle {a.key}: missing")
         return {"principle":a.key,"review_state":a.state}
     if a.action == "list":
@@ -140,9 +140,19 @@ def corpus_command(db,a):
     with transaction(db):
         principle = one(db,"SELECT id FROM principles WHERE subject_id=? AND principle_key=?",(sid,a.principle),
                         f"principle {a.principle}: missing")
-        row = one(db,f"""SELECT g.* FROM segments g {SEGMENT_FROM} WHERE g.id=? AND s.subject_id=?
-                  AND {VISIBLE_DOCUMENT} AND ({SUBJECT_SEGMENT})""",(a.segment,sid),
-                  f"segment {a.segment}: unavailable as subject evidence for {sid}")
+        row = one(db,f"""SELECT g.*,s.subject_id,d.media_format,CASE
+              WHEN s.subject_id<>? THEN 'different subject'
+              WHEN NOT ({VISIBLE_SOURCE}) THEN 'holdout'
+              WHEN s.rights_status IN ('unknown','metadata_only') THEN 'rights unavailable'
+              WHEN d.duplicate_of IS NOT NULL OR g.duplicate_of IS NOT NULL THEN 'duplicate'
+              WHEN g.attribution_confidence='low' OR s.speaker_basis='unlabeled' THEN 'low confidence'
+              WHEN d.media_format='transcript' AND v.is_subject=0 THEN 'non-subject speaker'
+              WHEN NOT ({SUBJECT_SEGMENT}) THEN 'unverified attribution or authorship'
+              ELSE NULL END AS problem
+              FROM segments g {SEGMENT_FROM} WHERE g.id=?""",(sid,a.segment),
+              f"segment {a.segment}: missing")
+        if row["problem"]:
+            raise DPEError(f"segment {a.segment}: {row['problem']} for {sid}")
         if a.excerpt is not None:
             if len(a.excerpt) > 300:
                 raise DPEError(f"segment {a.segment}: excerpt exceeds 300 characters")
