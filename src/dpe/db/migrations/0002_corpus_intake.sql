@@ -70,3 +70,5 @@ CREATE TRIGGER evidence_subject_update BEFORE UPDATE ON principle_evidence WHEN 
 INSERT INTO principles_fts(principles_fts) VALUES('rebuild');
 INSERT INTO principles_fts(principles_fts,rank) VALUES('integrity-check',1);
 ALTER TABLE principle_evidence ADD COLUMN excerpt TEXT CHECK(length(excerpt)<=300);
+
+ALTER TABLE principles ADD COLUMN review_note TEXT;
