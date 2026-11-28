@@ -30,13 +30,14 @@ jobs:
           test "$rc" -eq 1
 
       - name: Benchmark corpus intake
-        run: pytest -q -m slow
+        run: pytest -q -m slow -s
       - name: Verify M2 command transcript
         run: |
           dpe subject add --id TEST-002 --name "Synthetic batch subject"
           dpe holdout reserve --subject TEST-002 tests/fixtures/batch/holdout_register.csv --files tests/fixtures/batch/holdout
           rc=0
           dpe intake validate tests/fixtures/batch || rc=$?
+          echo "exit=$rc"
           test "$rc" -eq 2
           for pass in 1 2; do
             rc=0
@@ -44,6 +45,7 @@ jobs:
             echo "exit=$rc"
             test "$rc" -eq 2
           done
+          dpe duplicates list --subject TEST-002
           dpe search heliotrope --subject TEST-002 --kind exchanges --json
           dpe search gauge --subject TEST-002 --tag bench-optics --from 2019 --to 2021
           dpe evidence list --subject TEST-002
