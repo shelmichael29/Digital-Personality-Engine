@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from bisect import bisect_left
+from functools import lru_cache
 
 MASKS = tuple(
     int.from_bytes(hashlib.blake2b(str(i).encode(), digest_size=8).digest(), "big")
@@ -38,8 +39,13 @@ def signature(text):
     return json.dumps(minima, separators=(",", ":"))
 
 
+@lru_cache(maxsize=1024)
+def _values(signature):
+    return json.loads(signature)
+
+
 def similar(left, right):
     if not left or not right:
         return False
-    a, b = json.loads(left), json.loads(right)
+    a, b = _values(left), _values(right)
     return len(a) == len(b) == 128 and sum(x == y for x, y in zip(a, b)) >= 103
