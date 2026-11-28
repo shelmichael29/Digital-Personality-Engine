@@ -1,5 +1,5 @@
 import json
-import logging
+from dpe.warnings import warn
 from pathlib import Path
 
 from dpe.db.connection import import_run, insert, now, subject
@@ -72,9 +72,9 @@ def local_import(db, path, dry=False, update=False, limit=1200, *, rights=None, 
                 if any(f["format"] == "transcript" for f in m["files"]):
                     basis = values["speaker_basis"] = "labeled"
                 values["authored_by_subject"] = values["source_type"] in (
-                    "book","book_excerpt","article","biography","research_paper","other")
+                    "book","book_excerpt","article","biography","research_paper")
             if basis == "unlabeled":
-                logging.warning("%s: unlabeled speakers; every turn has low confidence", key)
+                warn(key, "unlabeled speakers; every turn has low confidence")
             values["canonical_url"] = next((u for u,k in urls.items() if k == "canonical"), None)
             for url in urls:
                 conflict = db.execute("""SELECT s.source_key FROM source_urls u JOIN sources s ON s.id=u.source_id
@@ -169,5 +169,5 @@ def mark_duplicate(db, doc, subject_id, fingerprint, key):
             db.execute("""UPDATE segments SET duplicate_of=NULL WHERE document_id=? AND duplicate_of IN
                           (SELECT id FROM segments WHERE document_id=?)""", (kept,duplicate))
         db.execute("UPDATE documents SET duplicate_of=? WHERE id=?", (kept,duplicate))
-        logging.warning("%s: near-duplicate of %s; keeping document %d", key,other["source_key"],kept)
+        warn(key, f"near-duplicate of {other['source_key']}; keeping document {kept}")
         break
