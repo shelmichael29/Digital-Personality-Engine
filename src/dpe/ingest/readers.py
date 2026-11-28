@@ -1,4 +1,4 @@
-import logging
+from dpe.warnings import warn
 import re
 
 from dpe.errors import DPEError
@@ -35,7 +35,7 @@ def transcript(text, speakers, method, limit, name, *, unlabeled=False):
             confidence = "low"
         elif m[5]:
             confidence = "low"
-            logging.warning("%s line %d: uncertain speaker %s", name, line_no, label)
+            warn(name, f"line {line_no}: uncertain speaker {label}")
         else:
             confidence = {"human": "verified", "publisher": "verified",
                           "asr": "high", "unknown": "unknown"}[method]
