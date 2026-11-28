@@ -6,7 +6,8 @@ from pathlib import Path
 
 from dpe.db.connection import insert
 from dpe.errors import DPEError
-from dpe.ingest.fingerprint import holdout_overlap, signature, signature3, similar
+from dpe.db.anchors import overlap
+from dpe.ingest.fingerprint import signature, signature3, similar
 from dpe.ingest.normalize import decode, normalize, read_bytes
 from dpe.models import Rights
 from dpe.urls import normalize_url
@@ -79,8 +80,9 @@ def reserve(db, subject, path, files=None):
             signals = {"sha256": sha, "url": url, "minhash": fingerprint, "minhash3": three, "shingles3": count}
             if old:
                 for field, value in signals.items():
-                    if field == "minhash3" and value and old[field] and old[field].startswith("["):
-                        if json.loads(old[field]) == json.loads(value)["sketch"]:
+                    if field == "minhash3" and value and old[field] and (old[field].startswith("[") or '"positions"' not in old[field]):
+                        old_data = json.loads(old[field])
+                        if (old_data if isinstance(old_data,list) else old_data["sketch"]) == json.loads(value)["sketch"]:
                             db.execute("UPDATE holdouts SET minhash3=? WHERE id=?", (value,old["id"]))
                             continue
                     if value and old[field] and old[field] != value:
@@ -94,7 +96,7 @@ def reserve(db, subject, path, files=None):
     return {"registered": len(rows)}
 
 
-def holdout_signal(rows, key, urls=(), hashes=(), minhash=None, three=None, count=None):
+def holdout_signal(rows, key, urls=(), hashes=(), minhash=None, three=None, count=None, db=None):
     for row in rows:
         if row["source_key"] == key:
             return f"source_key ({row['source_key']})"
@@ -104,7 +106,7 @@ def holdout_signal(rows, key, urls=(), hashes=(), minhash=None, three=None, coun
             return f"sha256 ({row['source_key']})"
         if similar(minhash, row["minhash"]):
             return f"minhash ({row['source_key']})"
-        signal = holdout_overlap(three,count,row["minhash3"],row["shingles3"])
+        signal = overlap(db,row["subject_id"],three,count,row["minhash3"],row["shingles3"]) if three else None
         if signal:
             return f"{signal} ({row['source_key']})"
     return None
