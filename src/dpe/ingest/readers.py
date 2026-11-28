@@ -8,7 +8,7 @@ from .segment import chunks, paragraphs
 TURN = re.compile(r"^(?:\[(\d{2}):([0-5]\d):([0-5]\d)\]\s+)?([A-Z][A-Z0-9_]{0,31})(\?)?:[ \t]*(.*)$")
 
 
-def transcript(text, speakers, method, limit, name):
+def transcript(text, speakers, method, limit, name, *, unlabeled=False):
     turns = []
     offset = 0
     for line_no, line in enumerate(text.split("\n"), 1):
@@ -31,7 +31,9 @@ def transcript(text, speakers, method, limit, name):
             )
         time = None if m[1] is None else (
             int(m[1])*3600 + int(m[2])*60 + int(m[3]))*1000
-        if m[5]:
+        if unlabeled:
+            confidence = "low"
+        elif m[5]:
             confidence = "low"
             logging.warning("%s line %d: uncertain speaker %s", name, line_no, label)
         else:
@@ -55,7 +57,7 @@ def transcript(text, speakers, method, limit, name):
                        start_ms=turn.start_ms, end_ms=turn.end_ms)
 
 
-def spans(text, file, speakers, limit, name):
+def spans(text, file, speakers, limit, name, *, unlabeled=False):
     if file["format"] == "transcript":
-        return transcript(text, speakers, file["transcript_method"], limit, name)
+        return transcript(text, speakers, file["transcript_method"], limit, name, unlabeled=unlabeled)
     return paragraphs(text, file["format"], limit)
