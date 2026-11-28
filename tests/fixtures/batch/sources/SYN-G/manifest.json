@@ -1,0 +1,34 @@
+{
+  "manifest_version": 2,
+  "subject_id": "TEST-002",
+  "source": {
+    "source_key": "SYN-G",
+    "title": "Synthetic demonstration G",
+    "source_type": "podcast_episode",
+    "url": "https://fixture.invalid/G",
+    "coverage": "full_text",
+    "rights_status": "unknown",
+    "rights_note": "Awaiting fixture rights assignment",
+    "redistributable": false,
+    "date_value": "2020",
+    "date_basis": "aired",
+    "speaker_basis": "labeled"
+  },
+  "speakers": {
+    "SUBJ": {
+      "display_name": "Synthetic speaker",
+      "role": "subject"
+    },
+    "HOST": {
+      "display_name": "Synthetic host",
+      "role": "host"
+    }
+  },
+  "files": [
+    {
+      "path": "transcript.txt",
+      "format": "transcript",
+      "transcript_method": "asr"
+    }
+  ]
+}
