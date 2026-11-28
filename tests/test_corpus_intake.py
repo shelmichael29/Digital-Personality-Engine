@@ -1,6 +1,5 @@
 import csv
 import hashlib
-import json
 import shutil
 from pathlib import Path
 
@@ -20,14 +19,6 @@ from conftest import SEED, counts, edit
 
 BATCH = Path("tests/fixtures/batch")
 SID = "TEST-002"
-
-
-@pytest.fixture
-def batch(tmp_path,cli,db):
-    path = tmp_path / "batch"
-    shutil.copytree(BATCH,path)
-    cli("subject","add","--id",SID,"--name","Synthetic")
-    return path
 
 
 def manifest(batch,key="A"):
