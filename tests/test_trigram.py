@@ -72,7 +72,8 @@ def test_81_twenty_unrelated_sources(batch,db,cli):
 
 def test_82_late_containment_reservation(batch,db,cli):
     tokens = words(82)
-    local_import(db,material(batch,"C",tokens[3000:4500]))
+    padding = words(820)[:9000]
+    local_import(db,material(batch,"C",padding[:4500] + tokens[3000:4500] + padding[4500:]))
     assert search(db,tokens[3000],SID)["segments"]
     private(batch,cli,db,tokens)
     assert not search(db,tokens[3000],SID)["segments"]
