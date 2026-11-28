@@ -75,3 +75,13 @@ def counts(db):
         name: db.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]
         for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
+
+
+@pytest.fixture
+def batch(tmp_path,cli,db):
+    path = tmp_path / "batch"
+    shutil.copytree(Path("tests/fixtures/batch"),path)
+    cli("subject","add","--id","TEST-002","--name","Synthetic")
+    return path
+
+
