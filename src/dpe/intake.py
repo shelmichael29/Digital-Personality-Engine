@@ -7,7 +7,7 @@ from pathlib import Path
 from dpe.warnings import warn
 from dpe.catalog import catalog_header_errors
 from dpe.errors import DPEError
-from dpe.ingest.fingerprint import signature, similar
+from dpe.ingest.fingerprint import AUTO_DUPLICATE, POSSIBLE_DUPLICATE, scores, signature, signature3, similar
 from dpe.ingest.importer import local_import
 from dpe.ingest.manifest import validate
 from dpe.ingest.normalize import decode, digest, normalize, read_bytes
@@ -99,12 +99,23 @@ def inspect_batch(directory, db=None, subject=None):
                 raw = read_bytes(file)
                 if file.name == "transcript.txt" and digest(raw) != row["sha256"].lower():
                     report(file,key,"sha256","raw transcript checksum mismatch")
-                sig = signature(normalize(decode(raw,file.name)))
-                for other_key,other_subject,other_sig in fingerprints:
+                body = normalize(decode(raw,file.name))
+                sig = signature(body)
+                three,count = signature3(body)
+                previous = [(other_key,fp,n) for other_key,sid,_,fp,n in fingerprints if sid == manifest["subject_id"]]
+                if db:
+                    previous.extend(db.execute("""SELECT s.source_key,d.minhash3,d.shingles3 FROM documents d
+                        JOIN sources s ON s.id=d.source_id WHERE s.subject_id=? AND s.source_key<>?""",
+                        (manifest["subject_id"],key)))
+                for other_key,fp,n in previous:
+                    j,_,_ = scores(three,count,fp,n)
+                    if POSSIBLE_DUPLICATE <= j < AUTO_DUPLICATE:
+                        report(file,key,"minhash3",f"possible duplicate {other_key} and {key}: J={j:.3f}","warning")
+                for other_key,other_subject,other_sig,_,_ in fingerprints:
                     if manifest["subject_id"] == other_subject and similar(sig,other_sig):
                         report(file,key,"minhash",f"near-duplicate: {other_key} and {key}")
                         break
-                fingerprints.append((key,manifest["subject_id"],sig))
+                fingerprints.append((key,manifest["subject_id"],sig,three,count))
         except (DPEError,ValueError,OSError) as exc:
             report(path,key,"manifest",str(exc))
     if rows and all(r.get("recording_date") and r["recording_date"] == r["date_value"] for r in rows):
