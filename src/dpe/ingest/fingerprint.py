@@ -1,0 +1,45 @@
+"""MinHash with 128 deterministic XOR permutations of hashed word shingles."""
+
+import hashlib
+import json
+import re
+from bisect import bisect_left
+
+MASKS = tuple(
+    int.from_bytes(hashlib.blake2b(str(i).encode(), digest_size=8).digest(), "big")
+    for i in range(128)
+)
+
+
+def signature(text):
+    words = re.findall(r"\w+", text.casefold())
+    if not words:
+        return None
+    shingles = {" ".join(words[i:i + 5]) for i in range(max(1, len(words) - 4))}
+    values = sorted({
+        int.from_bytes(hashlib.blake2b(s.encode(), digest_size=8).digest(), "big")
+        for s in shingles
+    })
+    minima = []
+    for mask in MASKS:
+        # Follow the XOR-minimizing branch of each prefix in the sorted set.
+        lo, hi = 0, len(values)
+        for shift in range(63, -1, -1):
+            if hi - lo == 1:
+                break
+            bit = 1 << shift
+            boundary = ((values[lo] >> (shift + 1)) << (shift + 1)) | bit
+            mid = bisect_left(values, boundary, lo, hi)
+            if mid == lo or (mid < hi and mask & bit):
+                lo = mid
+            else:
+                hi = mid
+        minima.append(values[lo] ^ mask)
+    return json.dumps(minima, separators=(",", ":"))
+
+
+def similar(left, right):
+    if not left or not right:
+        return False
+    a, b = json.loads(left), json.loads(right)
+    return len(a) == len(b) == 128 and sum(x == y for x, y in zip(a, b)) >= 103
