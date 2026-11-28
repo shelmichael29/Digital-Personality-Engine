@@ -4,6 +4,7 @@ from pathlib import Path
 
 from dpe.db.connection import import_run, insert, now, subject
 from dpe.errors import DPEError
+from dpe.db.anchors import count_document
 from dpe.intake_policy import apply_tags, change_rights, holdout_signal, source_urls
 from .exchanges import build_exchanges
 from .fingerprint import AUTO_DUPLICATE, POSSIBLE_DUPLICATE, scores, signature, signature3, similar
@@ -63,7 +64,7 @@ def local_import(db, path, dry=False, update=False, limit=1200, *, rights=None, 
                         urls.setdefault(url, "alt")
             reserved = list(db.execute("SELECT * FROM holdouts WHERE subject_id=?", (m["subject_id"],)))
             def guard(hashes=(), fingerprint=None, three=None, count=None):
-                signal = holdout_signal(reserved, key, urls, hashes, fingerprint, three, count)
+                signal = holdout_signal(reserved, key, urls, hashes, fingerprint, three, count, db=db)
                 if signal:
                     raise DPEError(f"{key}: holdout refused by {signal}")
             guard()
@@ -118,6 +119,7 @@ def local_import(db, path, dry=False, update=False, limit=1200, *, rights=None, 
                              media_format=file["format"], language=file.get("language", "en"),
                              sha256=sha, byte_size=len(data), transcript_method=file["transcript_method"],
                              import_run_id=run, minhash=fingerprint, minhash3=three, shingles3=count, raw_sha256=raw_sha)
+                count_document(db,m["subject_id"],three)
                 counts["documents"] += 1
                 for ordinal, span in enumerate(spans(text, file, labels, limit, p.name, unlabeled=basis == 'unlabeled'), 1):
                     body = text[span.start:span.end]
