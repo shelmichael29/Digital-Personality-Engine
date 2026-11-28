@@ -114,7 +114,7 @@ def test_42_seeded_m1_upgrade(tmp_path):
 
 def test_43_noop_and_future(db,cli):
     assert migrate(db)["applied"] == []
-    db.execute("PRAGMA user_version=4")
+    db.execute("PRAGMA user_version=5")
     assert "newer" in cli("db","migrate",code=2)
 
 
