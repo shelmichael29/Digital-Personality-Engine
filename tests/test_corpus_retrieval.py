@@ -6,7 +6,7 @@ from conftest import edit
 from dpe.db.connection import insert
 from dpe.ingest.importer import local_import
 from dpe.retrieval.search import search
-from test_corpus_intake import SID, authorized, batch, imported, register  # noqa: F401
+from test_corpus_intake import SID, authorized, imported, register
 
 
 def test_67_url_identity(batch,cli):
