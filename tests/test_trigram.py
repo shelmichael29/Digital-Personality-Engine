@@ -50,6 +50,16 @@ def test_79_retranscription_holdout(batch,db,cli):
     assert "minhash3-jaccard (PRIVATE)" in cli("import",material(batch,"C",substitute(tokens)),code=2)
 
 
+def test_80_padded_clip_is_refused(batch,db,cli):
+    tokens = words(80)
+    private(batch,cli,db,tokens)
+    padding = words(800)[:9000]
+    padded = padding[:4500] + tokens[6750:8250] + padding[4500:]
+    path = material(batch,"C",padded)
+    assert "containment (PRIVATE)" in cli("import",path,code=2)
+    assert not db.execute("SELECT id FROM documents").fetchone()
+
+
 def test_81_twenty_unrelated_sources(batch,db,cli):
     private(batch,cli,db,words(81))
     for seed in range(20):
