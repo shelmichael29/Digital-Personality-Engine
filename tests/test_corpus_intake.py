@@ -82,6 +82,11 @@ def test_42_seeded_m1_upgrade(tmp_path):
     queries = [("copper","TEST-001"),("gauge","TEST-001"),("responsibility","JP-001")]
     old_results = [legacy_cli("search",query,"--subject",subject) for query,subject in queries]
     db = connect(database)
+    for name,url in (("ALIAS","https://fixture.invalid/A#part"),("OPAQUE","legacy reference")):
+        db.execute("""INSERT INTO sources(subject_id,source_key,title,url,source_type,date_precision,coverage,
+                   rights_status,rights_note,acquisition_method)
+                   VALUES('TEST-001',?,?,?,'article','unknown','metadata_only','unknown','fixture','manual_entry')""",
+                   (name,name,url))
     def snapshots():
         return {t:[tuple(r) for r in db.execute(f"SELECT * FROM {t} ORDER BY 1")] for t in
                 ("subjects","subject_assets","principles","principle_evidence","sources","segments",
@@ -92,6 +97,8 @@ def test_42_seeded_m1_upgrade(tmp_path):
     before,found = snapshots(),hits()
     assert all(found)
     migrate(db)
+    assert db.execute("SELECT count(*) FROM source_urls WHERE url='https://fixture.invalid/A'").fetchone()[0] == 1
+    assert db.execute("SELECT canonical_url FROM sources WHERE source_key='OPAQUE'").fetchone()[0] is None
     after = snapshots()
     for table,rows in before.items():
         assert [r[:len(old)] for r,old in zip(after[table],rows,strict=True)] == rows
