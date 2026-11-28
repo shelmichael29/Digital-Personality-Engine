@@ -34,7 +34,7 @@ def authorized(batch,key="A"):
 
 
 def imported(cli,batch):
-    return cli("intake","import",batch,"--subject",SID,"--rights",batch/"rights.csv","--continue-on-error")
+    return cli("intake","import",batch,"--subject",SID,"--rights",batch/"rights.csv","--continue-on-error",code=2)
 
 
 def register(batch,cli,**values):
@@ -290,7 +290,7 @@ def test_63_continue_repeat(batch,cli):
 
 def test_64_dry_run(batch,cli,db):
     before = counts(db)
-    cli("intake","import",batch,"--subject",SID,"--continue-on-error","--rights",batch/"rights.csv","--dry-run")
+    cli("intake","import",batch,"--subject",SID,"--continue-on-error","--rights",batch/"rights.csv","--dry-run",code=2)
     assert counts(db) == before
 
 
@@ -299,3 +299,15 @@ def test_65_metadata(batch,cli,db):
     assert db.execute("SELECT duration_min FROM source_metadata LIMIT 1").fetchone()[0] == 50
     assert {r[0] for r in db.execute("SELECT name FROM tags")} == {"bench-optics","measurement"}
     assert {r[0] for r in db.execute("SELECT origin FROM source_tags")} == {"catalog"}
+
+def test_84_legacy_other_requires_authorship(sample,cli,db):
+    edit(sample,lambda m:m["source"].update(source_type="other"))
+    cli("import",sample)
+    assert db.execute("SELECT authored_by_subject FROM sources").fetchone()[0] == 0
+    assert not cli("search","copper","--subject","TEST-001")["segments"]
+
+
+def test_85_partial_import_returns_summary(batch,cli):
+    summary = imported(cli,batch)
+    assert summary["imported"] and summary["skipped"]
+    assert imported(cli,batch)["unchanged"] == summary["imported"]
