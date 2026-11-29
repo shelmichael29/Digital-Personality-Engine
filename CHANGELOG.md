@@ -1,3 +1,7 @@
+# 0.3.0
+
+Adds subject response modes, offline grounded conversations, provenance and generation checks, provider adapters, smoke evaluation and rights-filtered export. Schema 5 initializes settings for existing and new subjects.
+
 # 0.2.0
 
 Schema 4 backfills passage anchors and subject-level document counts. Import and search suppress recurring boilerplate and identify the reason for containment refusals.
