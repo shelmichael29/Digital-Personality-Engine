@@ -4,6 +4,7 @@ import io
 import re
 
 from dpe.db.connection import import_run, insert
+from dpe.runtime.settings import configure
 from dpe.errors import DPEError
 from dpe.intake_policy import holdout_signal, url_value
 from dpe.ingest.manifest import enum, json_data, normalized_date, string
@@ -116,6 +117,8 @@ def seed_import(db, path, name=None):
                     f"SELECT count(*) FROM {table} links JOIN {parent} p ON p.id=links.{key} "
                     "WHERE p.subject_id=?", (sid,)
                 ).fetchone()[0]
+            if metadata.is_file():
+                configure(db,meta)
             result["status"] = "unchanged"
             return result
         if db.execute("SELECT 1 FROM subject_assets WHERE subject_id=? AND version='0.1.0'",
@@ -124,6 +127,8 @@ def seed_import(db, path, name=None):
         new = not db.execute("SELECT 1 FROM subjects WHERE id=?", (sid,)).fetchone()
         if new:
             insert(db, "subjects", id=sid, display_name=name, slug=slug)
+        if metadata.is_file():
+            configure(db,meta)
         for filename in ASSETS:
             insert(db, "subject_assets", subject_id=sid, kind=filename.split(".")[0],
                    version="0.1.0", filename=filename, content=decode(blobs[filename], filename),
