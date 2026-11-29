@@ -1,0 +1,93 @@
+"""Filesystem boundary and canonical encoding for private evaluation artifacts."""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from dpe.errors import DPEError
+
+
+PRIVATE = "PRIVATE EVALUATION MATERIAL — contains held-out text. Do not share or import."
+
+
+def identifier(value):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", value):
+        raise DPEError("eval identifier: expected a single safe path component")
+    return value
+
+
+def eval_root(explicit=None):
+    path = Path(explicit or os.getenv("DPE_EVAL_DIR") or "data/eval").resolve()
+    anchor = next(p for p in (path, *path.parents) if p.is_dir())
+    try:
+        probe = subprocess.run(["git", "-C", str(anchor), "rev-parse", "--show-toplevel"],
+                               capture_output=True, text=True)
+        if probe.returncode == 0:
+            worktree = Path(probe.stdout.strip()).resolve()
+            relative = path.relative_to(worktree)
+            ignored = subprocess.run(["git", "-C", str(worktree), "check-ignore", "-q",
+                                      "--", relative.as_posix() + "/"], capture_output=True)
+            if ignored.returncode:
+                raise DPEError("eval root: directory must be git-ignored")
+    except FileNotFoundError:
+        print("warning: eval root: git unavailable, ignore status unknown", file=sys.stderr)
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return path
+
+
+def inside(root, *parts):
+    path = root.joinpath(*parts)
+    if not path.resolve().is_relative_to(root.resolve()):
+        raise DPEError("eval path: outside private root")
+    return path
+
+
+def canonical(record):
+    return json.dumps(record, ensure_ascii=False, separators=(",", ":"), sort_keys=True, allow_nan=False)
+
+
+def records_hash(records):
+    digest = hashlib.sha256()
+    for record in records:
+        digest.update((canonical(record) + "\n").encode())
+    return digest.hexdigest()
+
+
+def atomic_text(path, content):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf8",
+                                     newline="", delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
+    try:
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def write_records(path, records, **metadata):
+    header = {"notice": PRIVATE, **metadata}
+    atomic_text(path, "\n".join([json.dumps(header, ensure_ascii=False),
+                                 *(canonical(r) for r in records)]) + "\n")
+
+
+def read_records(path):
+    try:
+        with path.open(encoding="utf8") as stream:
+            header = json.loads(next(stream))
+            if header.get("notice") != PRIVATE:
+                raise ValueError
+            return header, [json.loads(line) for line in stream]
+    except (OSError, ValueError, StopIteration, AttributeError):
+        raise DPEError("eval file: unreadable or invalid private records") from None
