@@ -80,3 +80,26 @@ def test_114_logs(db, seed, tmp_path, monkeypatch):
 def test_115_seed_smoke(db, seed, mode):
     result = smoke(db, "JP-001", mode, "mock")
     assert result["total"] == result["passed"] == 8, result
+
+
+def test_97_guarded_verbatim_results(db, cli, sample):
+    cli("import", sample)
+    session = Session(db, "TEST-001", log=False)
+    result = session.turn("Exact words about copper?")
+    assert 1 <= len(result["evidence"]) <= 3 and result["provider"] is None
+    for item in result["evidence"]:
+        original = db.execute("SELECT text,locator FROM segments WHERE id=?", (item["db_id"],)).fetchone()
+        assert item["text"] in original["text"] and len(item["text"]) <= 300
+        assert item["locator"] == original["locator"]
+    assert session.turn("Events in 2031?")["class"] == "post_corpus"
+
+
+def test_115_failed_case_exit(db, seed, tmp_path, monkeypatch, capsys):
+    script = tmp_path / "wrong.json"
+    script.write_text(json.dumps({"happiness": {"answer": "Insufficient basis.", "inferred": True,
+                                               "evidence_ids": [], "quotes": []}}))
+    monkeypatch.setenv("MOCK_SCRIPT", str(script))
+    assert main(["--db", str(tmp_path / "test.sqlite"), "smoke", "--subject", "JP-001",
+                 "--json"]) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert result["passed"] < result["total"]
