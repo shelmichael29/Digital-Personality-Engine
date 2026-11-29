@@ -7,9 +7,9 @@ from dpe.db.migrate import check, migrate
 
 
 def test_01_version_and_noop(db, cli):
-    assert migrate(db) == {"applied": [], "version": 4}
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 4
-    db.execute("PRAGMA user_version=5")
+    assert migrate(db) == {"applied": [], "version": 5}
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+    db.execute("PRAGMA user_version=6")
     assert "newer" in cli("db", "migrate", code=2)
 
 
@@ -72,6 +72,7 @@ def test_38_sql_enum_lists_match_models(db):
         ("source_metadata", "completeness"): models.Completeness,
         ("rights_events", "origin"): models.RightsOrigin,
         ("source_tags", "origin"): models.TagOrigin,
+        ("subject_settings", "response_mode"): models.ResponseMode,
         ("exchange_tags", "origin"): models.TagOrigin,
     })
     found = {}
