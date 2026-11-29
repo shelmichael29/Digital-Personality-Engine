@@ -89,8 +89,10 @@ def check_reply(reply, pack, question_class, mode, corpus_end, banned):
                                in MEDIA[medium.group(1).lower()]]
                     title = re.match(r'\s*(?:called |titled )?"([^"]+)"',
                                      sentence[medium.end():], re.I)
+                    if not title:
+                        title = re.match(r'\s+(?:called|titled)\s+([^,.;:!?]+)', sentence[medium.end():], re.I)
                     if title:
-                        support = [i for i in support if title.group(1).casefold()
+                        support = [i for i in support if title.group(1).strip().casefold()
                                    in i.get("source_title", "").casefold()]
                 if not support:
                     fail("C3", sentence)
