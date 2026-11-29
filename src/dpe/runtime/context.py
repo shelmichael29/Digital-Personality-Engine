@@ -20,6 +20,9 @@ def corpus_end(db, sid):
 
 def build_pack(db, sid, question, segments_only=False):
     terms = [t for t in re.findall(r"\w+", question.casefold()) if t not in STOP]
+    related = {"routines": "order", "trapped": "rigidity", "grades": "academic",
+               "school": "students", "directionless": "purpose", "scripture": "biblical"}
+    terms.extend(related[t] for t in tuple(terms) if t in related)
     if not terms:
         return []
     result = search(db, " ".join(terms), sid, kind="segments" if segments_only else "all", limit=50)
