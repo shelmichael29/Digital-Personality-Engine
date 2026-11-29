@@ -15,6 +15,7 @@ from dpe.db.migrate import VERSION, check, migrate, version
 from dpe.errors import DPEError, IntegrityFailure
 from dpe.ingest.importer import local_import
 from dpe.models import ResponseMode, Status
+from dpe.runtime.session import Session
 from dpe.runtime.settings import change, configure, settings
 from dpe.retrieval.search import search
 from dpe.seed.legacy_v01 import seed_import
@@ -88,6 +89,15 @@ def parser():
     p.add_argument("--from",dest="from_date")
     p.add_argument("--to",dest="to_date")
     p.add_argument("--source-type",action="append",default=[])
+    for action in ("ask", "chat"):
+        runtime = command(top, action)
+        runtime.add_argument("--subject", required=True)
+        runtime.add_argument("--mode", choices=list(ResponseMode))
+        runtime.add_argument("--provider", choices=["mock", "anthropic", "openai_compatible"])
+        runtime.add_argument("--no-log", action="store_true")
+        if action == "ask":
+            runtime.add_argument("question")
+            runtime.add_argument("--session", type=Path)
     register(top,sub,command)
     return root
 
@@ -121,6 +131,27 @@ def dispatch(db, a):
         return migrate(db) if a.action == "migrate" else check(db)
     if version(db) != VERSION:
         raise DPEError(f"database user_version {version(db)}: expected {VERSION}; run dpe db migrate")
+    if cmd in ("ask", "chat"):
+        session = Session(db, a.subject, a.mode, a.provider, getattr(a, "session", None),
+                          log=not a.no_log)
+        if cmd == "ask":
+            return session.turn(a.question, disclose=True)
+        print(session.disclosure, flush=True)
+        for line in sys.stdin:
+            question = line.strip()
+            if question == "/quit":
+                break
+            if question == "/mode" or question.startswith("/mode "):
+                mode = question.partition(" ")[2] or (
+                    "third_person" if session.mode == "first_person" else "first_person")
+                if mode not in list(ResponseMode):
+                    raise DPEError("mode: invalid response mode")
+                session.mode = mode
+                print(session.disclosure, flush=True)
+            elif question:
+                print(session.turn("show sources" if question == "/sources" else question)["answer"],
+                      flush=True)
+        return {}
     if cmd == "subject":
         if a.action == "settings":
             return settings(db,a.subject)
@@ -200,6 +231,9 @@ def main(argv=None):
         if not getattr(a, "quiet", False):
             if getattr(a, "json", False):
                 print(json.dumps(value, ensure_ascii=False))
+            elif a.command == "ask":
+                print(value["disclosure"])
+                print(value["answer"])
             else:
                 render(value)
         return 2 if a.command == 'intake' and value['skipped'] else 0
