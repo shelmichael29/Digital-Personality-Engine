@@ -4,6 +4,7 @@ import io
 import re
 
 from dpe.db.connection import import_run, insert
+from dpe.runtime.settings import configure
 from dpe.errors import DPEError
 from dpe.intake_policy import holdout_signal, url_value
 from dpe.ingest.manifest import enum, json_data, normalized_date, string
@@ -116,6 +117,8 @@ def seed_import(db, path, name=None):
                     f"SELECT count(*) FROM {table} links JOIN {parent} p ON p.id=links.{key} "
                     "WHERE p.subject_id=?", (sid,)
                 ).fetchone()[0]
+            if metadata.is_file():
+                configure(db,meta)
             result["status"] = "unchanged"
             return result
         if db.execute("SELECT 1 FROM subject_assets WHERE subject_id=? AND version='0.1.0'",
@@ -164,6 +167,8 @@ def seed_import(db, path, name=None):
                          expected_behavior=case["expected_behavior"], origin="seed v0.1.0, synthetic")
             for pk in case["links"]:
                 insert(db, "evaluation_case_principles", case_id=cid, principle_id=principle_ids[pk])
+        if metadata.is_file():
+            configure(db,meta)
         result["counts"] = dict(subjects=int(new), subject_assets=len(ASSETS), sources=len(sources),
                                 principles=len(principles), evaluation_cases=len(cases),
                                 principle_evidence=sum(len(p["source_ids"]) for p in principles.values()),

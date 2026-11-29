@@ -38,3 +38,23 @@ dpe db check
 ```
 
 See [batch intake](docs/batch_intake.md) for the catalog format and private reservation workflow.
+
+## Conversation and portable export
+
+From a clean checkout, install and run the test commands above, then run the following offline example. The two turns share a session so the sources request can resolve the preceding answer.
+
+```sh
+dpe db migrate
+dpe seed import subjects/JP-001/seed/v0.1.0
+dpe subject settings --subject JP-001
+dpe ask --subject JP-001 "Are you really him?"
+dpe ask --subject JP-001 "Should I make happiness my main goal?" --session data/sessions/demo.jsonl --json
+dpe ask --subject JP-001 "What's that based on?" --session data/sessions/demo.jsonl
+dpe ask --subject JP-001 "What do you think about events in 2031?"
+dpe smoke --subject JP-001 --mode first_person
+dpe smoke --subject JP-001 --mode third_person
+dpe export --subject JP-001 --out build/export --timestamp 2026-01-01T00:00:00Z
+dpe db check
+```
+
+Use `dpe chat --subject JP-001` for an interactive session. For a manual live smoke run, set the provider, model and corresponding API key in your environment, then run `DPE_LIVE=1 pytest -q -m live`. See [runtime](docs/runtime.md) and [export](docs/export.md).

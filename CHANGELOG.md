@@ -1,3 +1,9 @@
+# 0.3.0
+
+Round 1 moves query expansion and smoke expectations into subject data, strengthens identity, citation, memory and year checks, and preserves interview attribution in portable exports. CLI answers now present readable provenance and mark shortened quotations.
+
+Adds subject response modes, offline grounded conversations, provenance and generation checks, provider adapters, smoke evaluation and rights-filtered export. Schema 5 initializes settings for existing and new subjects.
+
 # 0.2.0
 
 Schema 4 backfills passage anchors and subject-level document counts. Import and search suppress recurring boilerplate and identify the reason for containment refusals.

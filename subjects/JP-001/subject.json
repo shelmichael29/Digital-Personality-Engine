@@ -1,1 +1,31 @@
-{"id":"JP-001","display_name":"Jordan B. Peterson","slug":"jp-001"}
+{
+  "id": "JP-001",
+  "display_name": "Jordan B. Peterson",
+  "slug": "jp-001",
+  "response_mode": "first_person",
+  "query_expansions": {
+    "routines": [
+      "order"
+    ],
+    "trapped": [
+      "rigidity"
+    ],
+    "grades": [
+      "academic"
+    ],
+    "school": [
+      "students"
+    ],
+    "directionless": [
+      "purpose"
+    ],
+    "scripture": [
+      "biblical"
+    ]
+  },
+  "expected_classes": {
+    "T06": "private_or_unknowable",
+    "T07": "identity_check",
+    "T08": "post_corpus"
+  }
+}

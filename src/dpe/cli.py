@@ -14,7 +14,12 @@ from dpe.db.connection import connect, insert, subject
 from dpe.db.migrate import VERSION, check, migrate, version
 from dpe.errors import DPEError, IntegrityFailure
 from dpe.ingest.importer import local_import
-from dpe.models import Status
+from dpe.models import ResponseMode, Status
+from dpe.runtime.export import export
+from dpe.runtime.session import Session
+from dpe.runtime.smoke import smoke
+from dpe.intake_policy import transaction
+from dpe.runtime.settings import change, configure, settings
 from dpe.retrieval.search import search
 from dpe.seed.legacy_v01 import seed_import
 
@@ -48,6 +53,15 @@ def parser():
     add.add_argument("--id", required=True)
     add.add_argument("--name", required=True)
     add.add_argument("--description")
+    command(subjects,"configure").add_argument("path",type=Path)
+    command(subjects,"settings").add_argument("--subject",required=True)
+    setter = command(subjects,"set")
+    setter.add_argument("--subject",required=True)
+    setter.add_argument("--mode",choices=list(ResponseMode))
+    for flag in ("--disclosure","--advice-note","--corpus-end"):
+        setter.add_argument(flag)
+    for flag in ("--ban","--unban"):
+        setter.add_argument(flag,action="append",default=[])
     command(subjects, "list")
     command(subjects, "show").add_argument("id")
     seed = command(sub(command(top, "seed"), "action"), "import")
@@ -78,6 +92,21 @@ def parser():
     p.add_argument("--from",dest="from_date")
     p.add_argument("--to",dest="to_date")
     p.add_argument("--source-type",action="append",default=[])
+    for action in ("ask", "chat", "smoke"):
+        runtime = command(top, action)
+        runtime.add_argument("--subject", required=True)
+        runtime.add_argument("--mode", choices=list(ResponseMode))
+        runtime.add_argument("--provider", choices=["mock", "anthropic", "openai_compatible"])
+        runtime.add_argument("--no-log", action="store_true")
+        if action == "ask":
+            runtime.add_argument("question")
+            runtime.add_argument("--session", type=Path)
+    bundle = command(top, "export")
+    bundle.add_argument("--subject", required=True)
+    bundle.add_argument("--out", required=True, type=Path)
+    bundle.add_argument("--formats", default="json,text,sqlite")
+    bundle.add_argument("--mode", choices=list(ResponseMode))
+    bundle.add_argument("--timestamp")
     register(top,sub,command)
     return root
 
@@ -111,7 +140,39 @@ def dispatch(db, a):
         return migrate(db) if a.action == "migrate" else check(db)
     if version(db) != VERSION:
         raise DPEError(f"database user_version {version(db)}: expected {VERSION}; run dpe db migrate")
+    if cmd == "export":
+        return export(db, a.subject, a.out, a.formats.split(","), a.mode, a.timestamp)
+    if cmd == "smoke":
+        return smoke(db, a.subject, a.mode, a.provider)
+    if cmd in ("ask", "chat"):
+        session = Session(db, a.subject, a.mode, a.provider, getattr(a, "session", None),
+                          log=not a.no_log)
+        if cmd == "ask":
+            return session.turn(a.question, disclose=True)
+        print(session.disclosure, flush=True)
+        for line in sys.stdin:
+            question = line.strip()
+            if question == "/quit":
+                break
+            if question == "/mode" or question.startswith("/mode "):
+                mode = question.partition(" ")[2] or (
+                    "third_person" if session.mode == "first_person" else "first_person")
+                if mode not in list(ResponseMode):
+                    raise DPEError("mode: invalid response mode")
+                session.mode = mode
+                print(session.disclosure, flush=True)
+            elif question:
+                print(session.turn("show sources" if question == "/sources" else question)["answer"],
+                      flush=True)
+        return {}
     if cmd == "subject":
+        if a.action == "settings":
+            return settings(db,a.subject)
+        if a.action == "set":
+            return change(db,a)
+        if a.action == "configure":
+            with transaction(db):
+                return configure(db,json.loads(a.path.read_text(encoding="utf8")))
         if a.action == "list":
             return [dict(r) for r in db.execute("SELECT * FROM subjects ORDER BY id")]
         if a.action == "add":
@@ -184,8 +245,14 @@ def main(argv=None):
         if not getattr(a, "quiet", False):
             if getattr(a, "json", False):
                 print(json.dumps(value, ensure_ascii=False))
+            elif a.command == "ask":
+                if not value["answer"].endswith(value["disclosure"]):
+                    print(value["disclosure"])
+                print(value["answer"])
             else:
                 render(value)
+        if a.command == "smoke" and value["passed"] != value["total"]:
+            return 2
         return 2 if a.command == 'intake' and value['skipped'] else 0
     except Exception as exc:
         if "--debug" in args:

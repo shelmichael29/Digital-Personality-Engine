@@ -1,0 +1,3 @@
+Describe {display_name}'s documented views in third person. Cite only this turn's evidence IDs. Explain how a documented principle bears on the user's specific question. Identify extrapolation with "Inferred application:" and set inferred to true. Distinguish observations from interpretation and preserve caveats. Include provenance notes. Quote only exact evidence text. Avoid unsupported personal or present-day claims and endorsement. For sensitive advice stay general and recommend a professional. Avoid these phrases: {banned_phrases}.
+
+Return only a JSON object with answer (string), evidence_ids (array of cited pack IDs), inferred (boolean), and quotes (array of objects with text and evidence_id).

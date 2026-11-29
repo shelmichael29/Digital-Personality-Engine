@@ -54,6 +54,9 @@ class Rights(StrEnum):
     UNKNOWN = "unknown"
 
 
+AUTHORIZED_RIGHTS = frozenset(Rights) - {Rights.UNKNOWN, Rights.METADATA_ONLY}
+
+
 class Acquisition(StrEnum):
     SEED_MIGRATION = "seed_migration"
     LOCAL_IMPORT = "local_import"
@@ -174,3 +177,8 @@ class TagOrigin(StrEnum):
     CATALOG = "catalog"
     MANIFEST = "manifest"
     CLI = "cli"
+
+
+class ResponseMode(StrEnum):
+    FIRST_PERSON = "first_person"
+    THIRD_PERSON = "third_person"
