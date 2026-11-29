@@ -1,1 +1,6 @@
-{"id":"JP-001","display_name":"Jordan B. Peterson","slug":"jp-001"}
+{
+  "id": "JP-001",
+  "display_name": "Jordan B. Peterson",
+  "slug": "jp-001",
+  "response_mode": "first_person"
+}
