@@ -44,8 +44,9 @@ def build_pack(db, sid, question, segments_only=False):
                 candidates.append((1, row["score"], {**item, "kind": "segment",
                                     "db_id": source["segment_id"], "text": source["excerpt"]}))
     for rank, row in enumerate(result.get("exchanges", [])):
+        answer = db.execute("SELECT answer_text FROM exchanges WHERE id=?", (row["id"],)).fetchone()[0]
         candidates.append((2, rank, {**row, "kind": "exchange", "db_id": row["id"],
-                            "text": row["answer"]["text"], "locator": row["answer"]["locator"]}))
+                            "text": answer, "locator": row["answer"]["locator"]}))
     for row in result["segments"]:
         text = db.execute("SELECT text FROM segments WHERE id=?", (row["segment_id"],)).fetchone()[0]
         candidates.append((4, row["score"], {**row, "db_id": row["segment_id"], "text": text}))
