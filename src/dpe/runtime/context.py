@@ -4,7 +4,7 @@ import os
 import re
 from collections import Counter
 
-from dpe.retrieval.guards import SEGMENT_FROM, SUBJECT_SEGMENT, VISIBLE_DOCUMENT
+from dpe.retrieval.guards import SEGMENT_FROM, SUBJECT_SEGMENT, VISIBLE_DOCUMENT, VISIBLE_SOURCE
 from dpe.retrieval.search import search
 
 STOP = set("a an the this that you your what where when how why do did would should "
@@ -13,9 +13,15 @@ STOP = set("a an the this that you your what where when how why do did would sho
 
 
 def corpus_end(db, sid):
-    return db.execute(f"""SELECT max(coalesce(s.recording_date,s.date_value))
+    segment_date = db.execute(f"""SELECT max(coalesce(s.recording_date,s.date_value))
         FROM segments g {SEGMENT_FROM} WHERE s.subject_id=? AND ({VISIBLE_DOCUMENT})
         AND ({SUBJECT_SEGMENT})""", (sid,)).fetchone()[0]
+
+    principle_date = db.execute(f"""SELECT max(coalesce(s.recording_date,s.date_value))
+        FROM sources s JOIN principle_evidence e ON e.source_id=s.id
+        JOIN principles p ON p.id=e.principle_id WHERE p.subject_id=? AND e.segment_id IS NULL
+        AND p.status='documented' AND ({VISIBLE_SOURCE})""", (sid,)).fetchone()[0]
+    return max(filter(None, (segment_date, principle_date)), default=None)
 
 
 def build_pack(db, sid, question, segments_only=False):
