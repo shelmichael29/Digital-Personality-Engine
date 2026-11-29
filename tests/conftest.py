@@ -1,5 +1,7 @@
 import json
+import os
 import shutil
+import socket
 from pathlib import Path
 
 import pytest
@@ -85,3 +87,23 @@ def batch(tmp_path,cli,db):
     return path
 
 
+
+@pytest.fixture(autouse=True)
+def offline_sockets(monkeypatch, request):
+    if request.node.get_closest_marker("live") and os.getenv("DPE_LIVE") == "1":
+        return
+    for method in ("connect", "connect_ex", "sendto", "getaddrinfo"):
+        owner = socket if method == "getaddrinfo" else socket.socket
+        original = getattr(owner, method)
+
+        def guarded(*args, _method=method, _original=original, **kwargs):
+            if _method == "getaddrinfo":
+                host = args[0] if args else kwargs.get("host")
+            else:
+                address = args[-1]
+                host = address[0] if isinstance(address, tuple) else None
+            if host != "127.0.0.1":
+                raise AssertionError("external network disabled in tests")
+            return _original(*args, **kwargs)
+
+        monkeypatch.setattr(owner, method, guarded)
