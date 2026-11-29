@@ -174,3 +174,8 @@ class TagOrigin(StrEnum):
     CATALOG = "catalog"
     MANIFEST = "manifest"
     CLI = "cli"
+
+
+class ResponseMode(StrEnum):
+    FIRST_PERSON = "first_person"
+    THIRD_PERSON = "third_person"
