@@ -18,6 +18,7 @@ from dpe.models import ResponseMode, Status
 from dpe.runtime.export import export
 from dpe.runtime.session import Session
 from dpe.runtime.smoke import smoke
+from dpe.intake_policy import transaction
 from dpe.runtime.settings import change, configure, settings
 from dpe.retrieval.search import search
 from dpe.seed.legacy_v01 import seed_import
@@ -170,7 +171,8 @@ def dispatch(db, a):
         if a.action == "set":
             return change(db,a)
         if a.action == "configure":
-            return configure(db,json.loads(a.path.read_text(encoding="utf8")))
+            with transaction(db):
+                return configure(db,json.loads(a.path.read_text(encoding="utf8")))
         if a.action == "list":
             return [dict(r) for r in db.execute("SELECT * FROM subjects ORDER BY id")]
         if a.action == "add":
@@ -244,7 +246,8 @@ def main(argv=None):
             if getattr(a, "json", False):
                 print(json.dumps(value, ensure_ascii=False))
             elif a.command == "ask":
-                print(value["disclosure"])
+                if not value["answer"].endswith(value["disclosure"]):
+                    print(value["disclosure"])
                 print(value["answer"])
             else:
                 render(value)

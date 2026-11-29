@@ -22,6 +22,11 @@ def test_91_upgrade(tmp_path, monkeypatch):
         assert db.execute("SELECT response_mode FROM subject_settings").fetchone()[0] == "third_person"
         migration.migrate(db)
         assert db.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 5
+        db.execute("ALTER TABLE subject_settings DROP COLUMN query_expansions_json")
+        db.execute("ALTER TABLE evaluation_cases DROP COLUMN expected_class")
+        migration.migrate(db)
+        assert db.execute("SELECT query_expansions_json FROM subject_settings").fetchone()[0] == "{}"
+        assert not db.execute("SELECT expected_class FROM evaluation_cases").fetchall()
         db.execute("PRAGMA user_version=6")
         with pytest.raises(DPEError, match="newer"):
             migration.migrate(db)
@@ -75,3 +80,15 @@ def test_100_external_policy(db, cli, sample, monkeypatch):
     session = Session(db, "TEST-001", log=False)
     session.provider = Capture()
     assert not session.turn("What do you think about copper?")["fallback_used"]
+
+
+def test_120_empty_expansions(db, sample, monkeypatch):
+    queries = []
+
+    def capture(db, query, sid, **kwargs):
+        queries.append(query)
+        return {"segments": []}
+
+    monkeypatch.setattr("dpe.runtime.context.search", capture)
+    build_pack(db, "TEST-001", "Routines, copper and scripture?")
+    assert queries == ["routines copper scripture"]

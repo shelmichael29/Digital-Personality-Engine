@@ -54,6 +54,9 @@ class Rights(StrEnum):
     UNKNOWN = "unknown"
 
 
+AUTHORIZED_RIGHTS = frozenset(Rights) - {Rights.UNKNOWN, Rights.METADATA_ONLY}
+
+
 class Acquisition(StrEnum):
     SEED_MIGRATION = "seed_migration"
     LOCAL_IMPORT = "local_import"

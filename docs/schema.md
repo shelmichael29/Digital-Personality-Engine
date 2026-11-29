@@ -168,3 +168,5 @@ Documents and holdouts gain minhash3 and shingles3. The migration fingerprints e
 ### Migration 0005
 
 subject_settings has one row per subject. Migration back-fills existing subjects and an insert trigger initializes new subjects. response_mode defaults to third_person. Optional disclosure_text, advice_note and corpus_end_override customize conversation behavior. banned_phrases_json defaults to an empty list. updated_at records settings changes. Generated instruction versions are stored in subject_assets with a content digest.
+
+The query_expansions_json column defaults to an empty JSON object. Subject descriptors map case-insensitive question terms to lists of retrieval terms in query_expansions. Configuring or importing a subject applies its map. The nullable evaluation_cases.expected_class records an explicit routing expectation. A descriptor can set expected_classes by case key on initial or repeated seed import without modifying the versioned seed assets.

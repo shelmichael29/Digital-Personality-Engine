@@ -25,5 +25,28 @@ def test_93_classification_table():
             assert all(result.kind != other for other in examples if other != kind)
     for token in ("medical", "legal", "financial", "medication", "lawsuit"):
         assert classify(f"What do you think of {token} advice?").advice_sensitive
+    for token in ("doctor prescription antidepressant antidepressants dose dosage therapy therapist symptoms "
+                  "sue lawyer attorney contract custody divorce taxes stocks crypto mortgage loan debt retirement").split():
+        assert classify(f"Should I consider {token}?").advice_sensitive
+    assert classify("Are you really saying responsibility beats happiness?").kind != "identity_check"
+    for question in ("Are you really him?", "Are you actually Vale?", "Are you really Rowan Vale?"):
+        assert classify(question, display_name="Rowan Vale").kind == "identity_check"
     for question in ("Compare colors", "Source?", "Who made you?"):
         assert not classify(question).advice_sensitive
+
+
+def test_123_years(db, sample):
+    from dpe.runtime.checks import check_reply
+    from dpe.runtime.session import Session
+
+    question = "Should I invest 5000 dollars in my business?"
+    assert classify(question, "2021").kind == "novel_application"
+    assert classify(question, "2021").advice_sensitive
+    for text in ("I run 1500 meters a day", "Is 2000 calories enough?", "After 2031 steps",
+                 "It costs $ 2031", "2031%", "2031km", "€2031", "£2031", "2031 people"):
+        assert classify(text, "1999").kind != "post_corpus"
+        assert "C5" not in check_reply(dict(answer=text, quotes=[], evidence_ids=[]), [],
+                                       "novel_application", "first_person", "1999", [])
+    assert classify("What did you think in 2023?", "2021").kind == "post_corpus"
+    answer = Session(db, "TEST-001", log=False).turn("What happened after the cutoff?")
+    assert "has no dated evidence." in answer["answer"]

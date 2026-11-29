@@ -38,6 +38,15 @@ def migrate(db):
             raise DPEError(f"database user_version {current}: newer than supported {VERSION}")
         for path in SCRIPTS:
             number = int(path.stem.split("_")[0])
+            # Round-one preview databases already recorded 0005. Apply only the
+            # missing additive columns from its revised, still-unreleased script.
+            if number == current == 5:
+                for line in path.read_text(encoding="utf8").splitlines():
+                    if line.startswith("ALTER TABLE "):
+                        _, _, table, _, _, column, *_ = line.split()
+                        names = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+                        if column not in names:
+                            db.execute(line)
             if number <= current:
                 continue
             sql = ""

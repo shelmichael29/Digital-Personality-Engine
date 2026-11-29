@@ -11,12 +11,33 @@ def settings(db, sid):
     subject(db,sid)
     row = dict(db.execute("SELECT * FROM subject_settings WHERE subject_id=?", (sid,)).fetchone())
     row["banned_phrases"] = json.loads(row.pop("banned_phrases_json"))
+    row["query_expansions"] = json.loads(row.pop("query_expansions_json"))
     return row
 
 
 def configure(db, data):
     sid = data.get("id")
     subject(db,sid)
+    if "query_expansions" in data:
+        expansions = data["query_expansions"]
+        if not isinstance(expansions, dict) or not all(
+            key.strip() and isinstance(values, list)
+            and all(isinstance(value, str) and value.strip() for value in values)
+            for key, values in expansions.items()
+        ):
+            raise DPEError("query_expansions: expected terms mapped to lists of strings")
+        db.execute("UPDATE subject_settings SET query_expansions_json=?, updated_at=CURRENT_TIMESTAMP "
+                   "WHERE subject_id=?", (json.dumps({k.casefold(): v for k, v in expansions.items()}), sid))
+    if "expected_classes" in data:
+        classes = data["expected_classes"]
+        allowed = {"identity_check", "sources_request", "exact_quote_request", "post_corpus",
+                   "private_or_unknowable", "documented_view", "novel_application"}
+        if not isinstance(classes, dict) or any(not isinstance(v, str) or v not in allowed
+                                                for v in classes.values()):
+            raise DPEError("expected_classes: expected case keys mapped to question classes")
+        for key, kind in classes.items():
+            db.execute("UPDATE evaluation_cases SET expected_class=? WHERE subject_id=? AND case_key=?",
+                       (kind, sid, key))
     if "response_mode" in data:
         mode = data["response_mode"]
         if mode not in list(ResponseMode):

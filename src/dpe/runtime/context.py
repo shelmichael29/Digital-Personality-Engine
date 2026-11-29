@@ -1,9 +1,11 @@
 """Build bounded evidence packs from the existing guarded searches."""
 
+import json
 import os
 import re
 from collections import Counter
 
+from dpe.models import AUTHORIZED_RIGHTS
 from dpe.retrieval.guards import SEGMENT_FROM, SUBJECT_SEGMENT, VISIBLE_DOCUMENT, VISIBLE_SOURCE
 from dpe.retrieval.search import search
 
@@ -26,9 +28,9 @@ def corpus_end(db, sid):
 
 def build_pack(db, sid, question, segments_only=False):
     terms = [t for t in re.findall(r"\w+", question.casefold()) if t not in STOP]
-    related = {"routines": "order", "trapped": "rigidity", "grades": "academic",
-               "school": "students", "directionless": "purpose", "scripture": "biblical"}
-    terms.extend(related[t] for t in tuple(terms) if t in related)
+    row = db.execute("SELECT query_expansions_json FROM subject_settings WHERE subject_id=?", (sid,)).fetchone()
+    expansions = json.loads(row[0]) if row else {}
+    terms += [extra for term in terms for extra in expansions.get(term, [])]
     if not terms:
         return []
     result = search(db, " ".join(terms), sid, kind="segments" if segments_only else "all", limit=50)
@@ -58,7 +60,8 @@ def build_pack(db, sid, question, segments_only=False):
         item = {key: row.get(key) for key in ("kind", "db_id", "source_key", "effective_date",
                 "date_basis", "rights_status", "source_type", "locator", "principle_key",
                 "status", "caveat", "review_state")}
-        item.update(id=f"E{len(pack) + 1}", source_title=row["title"], text=row["text"][:remaining])
+        size = min(301, remaining) if segments_only else remaining
+        item.update(id=f"E{len(pack) + 1}", source_title=row["title"], text=row["text"][:size])
         remaining -= len(item["text"])
         seen.add(unit)
         counts[source] += 1
@@ -71,7 +74,6 @@ def build_pack(db, sid, question, segments_only=False):
 def external_pack(pack):
     policy = os.getenv("DPE_PROVIDER_RIGHTS")
     allowed = ({s.strip() for s in policy.split(",")} if policy is not None else
-               {"owned_licensed", "permission_granted", "public_domain", "open_license",
-                "personal_research_copy"})
+               AUTHORIZED_RIGHTS)
     return [item if item["rights_status"] in allowed or item["kind"] == "principle"
             else {**item, "text": ""} for item in pack]

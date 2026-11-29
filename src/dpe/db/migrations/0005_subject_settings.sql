@@ -11,3 +11,5 @@ INSERT INTO subject_settings(subject_id) SELECT id FROM subjects;
 CREATE TRIGGER initialize_subject_settings AFTER INSERT ON subjects BEGIN
     INSERT INTO subject_settings(subject_id) VALUES(new.id);
 END;
+ALTER TABLE subject_settings ADD COLUMN query_expansions_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE evaluation_cases ADD COLUMN expected_class TEXT;

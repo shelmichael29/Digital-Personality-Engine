@@ -29,12 +29,20 @@ def collect(db, sid, mode):
     for source in sources:
         source["tags"] = [r[0] for r in db.execute("""SELECT t.name FROM tags t JOIN source_tags st
             ON st.tag_id=t.id WHERE st.source_id=? ORDER BY t.name""", (source["id"],))]
-    segments = rows(db, f"""SELECT g.id,g.source_id,g.locator,g.text FROM segments g {SEGMENT_FROM}
+    segments = rows(db, f"""SELECT g.id,g.source_id,g.locator,g.text,v.label speaker_label,
+        v.is_subject,g.attribution_confidence FROM segments g {SEGMENT_FROM}
         WHERE s.subject_id=? AND s.redistributable=1 AND g.duplicate_of IS NULL
         AND ({VISIBLE_DOCUMENT}) ORDER BY g.id""", sid)
-    exchanges = rows(db, f"""SELECT x.id,x.source_id,x.prompt_text,x.answer_text FROM exchanges x
-        {EXCHANGE_FROM} WHERE s.subject_id=? AND s.redistributable=1 AND ({VISIBLE_EXCHANGE})
+    exchanges = rows(db, f"""SELECT x.id,x.source_id,x.prompt_text,x.answer_text,pv.label prompt_speaker_label,av.label answer_speaker_label FROM exchanges x
+        {EXCHANGE_FROM} JOIN speakers av ON av.id=first_answer.speaker_id WHERE s.subject_id=? AND s.redistributable=1 AND ({VISIBLE_EXCHANGE})
         ORDER BY x.id""", sid)
+    for exchange in exchanges:
+        exchange["sides"] = [
+            {"evidence_side": "prompt", "speaker_label": exchange["prompt_speaker_label"],
+             "text": exchange["prompt_text"]},
+            {"evidence_side": "answer", "speaker_label": exchange["answer_speaker_label"],
+             "text": exchange["answer_text"]},
+        ]
     principles = rows(db, f"""SELECT p.id,p.principle_key,p.summary,p.status,p.caveat,p.review_state
         FROM principles p WHERE p.subject_id=? AND NOT EXISTS (SELECT 1 FROM principle_evidence e
         JOIN sources s ON s.id=e.source_id WHERE e.principle_id=p.id AND NOT ({VISIBLE_SOURCE}))
@@ -60,8 +68,10 @@ def sqlite_bundle(path, package):
         columns = {
             "sources": "id INTEGER PRIMARY KEY,source_key TEXT,title TEXT,source_type TEXT,"
                        "rights_status TEXT,redistributable INTEGER,effective_date TEXT,date_basis TEXT,tags TEXT",
-            "segments": "id INTEGER PRIMARY KEY,source_id INTEGER REFERENCES sources,locator TEXT,text TEXT",
-            "exchanges": "id INTEGER PRIMARY KEY,source_id INTEGER REFERENCES sources,prompt_text TEXT,answer_text TEXT",
+            "segments": "id INTEGER PRIMARY KEY,source_id INTEGER REFERENCES sources,locator TEXT,text TEXT,"
+                        "speaker_label TEXT,is_subject INTEGER,attribution_confidence TEXT",
+            "exchanges": "id INTEGER PRIMARY KEY,source_id INTEGER REFERENCES sources,prompt_text TEXT,answer_text TEXT,"
+                         "prompt_speaker_label TEXT,answer_speaker_label TEXT",
             "principles": "id INTEGER PRIMARY KEY,principle_key TEXT,summary TEXT,status TEXT,caveat TEXT,review_state TEXT",
         }
         connection.execute("PRAGMA foreign_keys=ON")
@@ -72,6 +82,12 @@ def sqlite_bundle(path, package):
             connection.executemany(f"INSERT INTO {table} VALUES ({marks})",
                 [[json.dumps(r[k]) if isinstance(r[k], list) else r[k] for k in names]
                  for r in package[table]])
+        connection.execute("""CREATE TABLE exchange_sides(exchange_id INTEGER REFERENCES exchanges,
+            evidence_side TEXT CHECK(evidence_side IN ('prompt','answer')),speaker_label TEXT,text TEXT,
+            PRIMARY KEY(exchange_id,evidence_side))""")
+        connection.executemany("INSERT INTO exchange_sides VALUES (?,?,?,?)",
+            [(x["id"], side["evidence_side"], side.get("speaker_label"), side["text"])
+             for x in package["exchanges"] for side in x["sides"]])
         connection.execute("""CREATE TABLE principle_evidence(principle_id INTEGER REFERENCES principles,
             source_id INTEGER REFERENCES sources,segment_id INTEGER REFERENCES segments,locator TEXT,
             excerpt TEXT,relation TEXT)""")
@@ -116,6 +132,16 @@ def export(db, sid, out, formats, mode, timestamp):
                 sections.extend([p["summary"], json.dumps(p["evidence"], ensure_ascii=False)])
             sections.append("## Source index")
             sections.extend(f'{s["source_key"]} — {s["title"]}' for s in package["sources"])
+            sections.append("## Segments")
+            for seg in package["segments"]:
+                sections.append(f'{seg["locator"]} | speaker_label={seg["speaker_label"]} | '
+                                f'is_subject={seg["is_subject"]} | attribution_confidence='
+                                f'{seg["attribution_confidence"]}\n{seg["text"]}')
+            sections.append("## Exchanges")
+            for exchange in package["exchanges"]:
+                for side in exchange["sides"]:
+                    sections.append(f'Exchange {exchange["id"]} | evidence_side={side["evidence_side"]} | '
+                                    f'speaker_label={side["speaker_label"]}\n{side["text"]}')
             (stage / "profile.md").write_text("\n\n".join(sections) + "\n")
         for file in sorted(stage.iterdir()):
             manifest["files"][file.name] = hashlib.sha256(file.read_bytes()).hexdigest()

@@ -6,7 +6,7 @@ from .checks import check_reply, parse_reply
 
 
 def grounded_reply(provider, system, history, question, pack, question_class,
-                   mode, corpus_end, banned, provider_pack=None):
+                   mode, corpus_end, banned, provider_pack=None, display_name=""):
     visible = pack if provider_pack is None else provider_pack
     request = json.dumps({"question": question, "evidence": visible}, ensure_ascii=False)
     messages = [*history[-12:], {"role": "user", "content": request}]
@@ -15,7 +15,7 @@ def grounded_reply(provider, system, history, question, pack, question_class,
         raw = provider.generate(system, messages, 1024, 0.3)
         try:
             reply = parse_reply(raw)
-            issues = check_reply(reply, visible, question_class, mode, corpus_end, banned)
+            issues = check_reply(reply, visible, question_class, mode, corpus_end, banned, display_name)
         except ValueError:
             issues = {"structure": ["invalid JSON or response schema"]}
         if not issues:

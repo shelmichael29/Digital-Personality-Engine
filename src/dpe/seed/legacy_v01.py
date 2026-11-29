@@ -127,8 +127,6 @@ def seed_import(db, path, name=None):
         new = not db.execute("SELECT 1 FROM subjects WHERE id=?", (sid,)).fetchone()
         if new:
             insert(db, "subjects", id=sid, display_name=name, slug=slug)
-        if metadata.is_file():
-            configure(db,meta)
         for filename in ASSETS:
             insert(db, "subject_assets", subject_id=sid, kind=filename.split(".")[0],
                    version="0.1.0", filename=filename, content=decode(blobs[filename], filename),
@@ -169,6 +167,8 @@ def seed_import(db, path, name=None):
                          expected_behavior=case["expected_behavior"], origin="seed v0.1.0, synthetic")
             for pk in case["links"]:
                 insert(db, "evaluation_case_principles", case_id=cid, principle_id=principle_ids[pk])
+        if metadata.is_file():
+            configure(db,meta)
         result["counts"] = dict(subjects=int(new), subject_assets=len(ASSETS), sources=len(sources),
                                 principles=len(principles), evaluation_cases=len(cases),
                                 principle_evidence=sum(len(p["source_ids"]) for p in principles.values()),

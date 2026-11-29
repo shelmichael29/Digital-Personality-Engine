@@ -42,6 +42,8 @@ def test_98_sources(db, seed):
     assert "no previous answer" in session.turn("source?")["answer"]
     result = session.turn("Should happiness be my goal?")
     sources = session.turn("source?")
+    assert "Inferred: yes" in sources["answer"] and "Checks: C1 pass" in sources["answer"]
+    assert "E1 [principle]" in sources["answer"] and " — principle " in sources["answer"]
     assert sources["evidence"] == result["evidence"]
     assert sources["inferred"] == result["inferred"] and sources["provider"] is None
 
@@ -58,6 +60,8 @@ def test_110_sensitive_advice(db, seed):
 
 def test_113_commands(db, seed, tmp_path, capsys, monkeypatch):
     args = ["--db", str(tmp_path / "test.sqlite")]
+    assert main([*args, "ask", "--subject", "JP-001", "Are you really him?", "--no-log"]) == 0
+    assert capsys.readouterr().out.count("This is an unofficial") == 1
     assert main([*args, "ask", "--subject", "JP-001", "Source?", "--json", "--no-log"]) == 0
     result = json.loads(capsys.readouterr().out)
     fields = ("disclosure answer class mode inferred evidence checks repair_attempted "
@@ -82,7 +86,7 @@ def test_115_seed_smoke(db, seed, mode):
     assert result["total"] == result["passed"] == 8, result
 
 
-def test_97_guarded_verbatim_results(db, cli, sample):
+def test_125_guarded_verbatim_results(db, cli, sample, monkeypatch):
     cli("import", sample)
     session = Session(db, "TEST-001", log=False)
     result = session.turn("Exact words about copper?")
@@ -92,9 +96,16 @@ def test_97_guarded_verbatim_results(db, cli, sample):
         assert item["text"] in original["text"] and len(item["text"]) <= 300
         assert item["locator"] == original["locator"]
     assert session.turn("Events in 2031?")["class"] == "post_corpus"
+    original = "copper ledger " * 26
+    monkeypatch.setattr("dpe.runtime.session.build_pack",
+                        lambda *a, **kw: [{**result["evidence"][0], "text": original}])
+    shortened = session.turn("Give the exact quote")
+    item = shortened["evidence"][0]
+    assert item["truncated"] and len(item["text"]) <= 300 and original[len(item["text"])].isspace()
+    assert item["text"] + "”…" in shortened["answer"]
 
 
-def test_115_failed_case_exit(db, seed, tmp_path, monkeypatch, capsys):
+def test_126_failed_case_exit(db, seed, tmp_path, monkeypatch, capsys):
     script = tmp_path / "wrong.json"
     script.write_text(json.dumps({"happiness": {"answer": "Insufficient basis.", "inferred": True,
                                                "evidence_ids": [], "quotes": []}}))

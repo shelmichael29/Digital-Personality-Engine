@@ -5,7 +5,7 @@ from pathlib import Path, PureWindowsPath
 
 from dpe.errors import DPEError
 from dpe.ingest.normalize import decode
-from dpe.models import Coverage, DateBasis, Media, Method, Rights, Role, SourceType, SpeakerBasis
+from dpe.models import AUTHORIZED_RIGHTS, Coverage, DateBasis, Media, Method, Rights, Role, SourceType, SpeakerBasis
 
 
 def json_data(raw, name):
@@ -77,7 +77,7 @@ def validate(raw, path, *, rights=None, assess_rights=True):
         raise DPEError("source.identifiers: expected string mapping")
     for field, choices in [("source_type", SourceType), ("coverage", Coverage), ("rights_status", Rights)]:
         enum(s[field], choices, "source."+field)
-    if assess_rights and s["rights_status"] in ("unknown", "metadata_only"):
+    if assess_rights and s["rights_status"] not in AUTHORIZED_RIGHTS:
         raise DPEError("source.rights_status: content import requires assessed content rights; add the source to the rights file")
     for field, value in [("redistributable", s["redistributable"]), ("is_holdout", m.get("is_holdout", False))]:
         if type(value) is not bool:

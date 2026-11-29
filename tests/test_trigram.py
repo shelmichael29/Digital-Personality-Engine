@@ -160,6 +160,7 @@ def test_90_backfill_and_search_without_recomputing(batch,db,cli):
     db.execute("DROP TABLE passage_anchor_counts")
     db.execute("DROP TRIGGER initialize_subject_settings")
     db.execute("DROP TABLE subject_settings")
+    db.execute("ALTER TABLE evaluation_cases DROP COLUMN expected_class")
     db.execute("DELETE FROM schema_migrations WHERE version>=4")
     db.execute("PRAGMA user_version=3")
     old = json.loads(db.execute("SELECT minhash3 FROM documents").fetchone()[0])

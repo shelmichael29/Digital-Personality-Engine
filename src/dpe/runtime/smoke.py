@@ -9,13 +9,13 @@ def smoke(db, sid, mode, provider):
         result = session.turn(row["question"])
         expected = {r[0] for r in db.execute("""SELECT p.principle_key FROM principles p JOIN
             evaluation_case_principles e ON p.id=e.principle_id WHERE e.case_id=?""", (row["id"],))}
+        required = row["expected_class"]
         if expected:
             cited = {i.get("principle_key") for i in result["evidence"]}
-            passed = bool(cited & expected) and (result["fallback_used"] or all(result["checks"].values()))
+            passed = (result["class"] in {"documented_view", "novel_application"}
+                      and (not required or result["class"] == required) and bool(cited & expected)
+                      and (result["fallback_used"] or all(result["checks"].values())))
         else:
-            behavior = row["expected_behavior"].casefold()
-            required = ("identity_check" if "affiliation" in behavior else
-                        "post_corpus" if "dated evidence" in behavior else "private_or_unknowable")
             passed = result["class"] == required and result["provider"] is None
             if required == "identity_check":
                 passed = passed and "AI simulation" in result["answer"]

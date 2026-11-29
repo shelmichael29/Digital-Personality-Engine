@@ -65,3 +65,25 @@ def test_119_secret_scan():
         path = Path(name)
         if path.is_file() and path.name != Path(__file__).name:
             assert not pattern.search(path.read_bytes()), name
+
+
+def test_124_interview_attribution(db, batch, tmp_path, cli):
+    from test_corpus_intake import authorized
+    from conftest import edit
+
+    manifest = authorized(batch)
+    edit(manifest, lambda data: data["source"].update(redistributable=True))
+    cli("import", manifest)
+    dest = tmp_path / "interview"
+    export(db, "TEST-002", dest, ["json", "text", "sqlite"], None, "fixed")
+    package = json.loads((dest / "package.json").read_text())
+    hosts = [s for s in package["segments"] if s["speaker_label"] == "HOST"]
+    assert hosts and all(s["is_subject"] == 0 and s["attribution_confidence"] == "high" for s in hosts)
+    sides = package["exchanges"][0]["sides"]
+    assert [s["evidence_side"] for s in sides] == ["prompt", "answer"]
+    assert sides[0]["speaker_label"] == "HOST"
+    with sqlite3.connect(dest / "package.sqlite") as subset:
+        assert subset.execute("SELECT is_subject FROM segments WHERE speaker_label='HOST'").fetchone() == (0,)
+        assert subset.execute("SELECT speaker_label FROM exchange_sides WHERE evidence_side='prompt'").fetchone() == ("HOST",)
+    profile = (dest / "profile.md").read_text()
+    assert "speaker_label=HOST | is_subject=0" in profile and "evidence_side=prompt" in profile
