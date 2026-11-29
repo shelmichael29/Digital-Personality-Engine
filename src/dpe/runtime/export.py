@@ -57,10 +57,30 @@ def sqlite_bundle(path, package):
     connection = sqlite3.connect(path)
     try:
         connection.execute("PRAGMA user_version=5")
-        for table in ("principles", "sources", "segments", "exchanges"):
-            connection.execute(f"CREATE TABLE {table}(id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
-            connection.executemany(f"INSERT INTO {table} VALUES (?,?)",
-                                   [(r["id"], json.dumps(r, sort_keys=True)) for r in package[table]])
+        columns = {
+            "sources": "id INTEGER PRIMARY KEY,source_key TEXT,title TEXT,source_type TEXT,"
+                       "rights_status TEXT,redistributable INTEGER,effective_date TEXT,date_basis TEXT,tags TEXT",
+            "segments": "id INTEGER PRIMARY KEY,source_id INTEGER REFERENCES sources,locator TEXT,text TEXT",
+            "exchanges": "id INTEGER PRIMARY KEY,source_id INTEGER REFERENCES sources,prompt_text TEXT,answer_text TEXT",
+            "principles": "id INTEGER PRIMARY KEY,principle_key TEXT,summary TEXT,status TEXT,caveat TEXT,review_state TEXT",
+        }
+        connection.execute("PRAGMA foreign_keys=ON")
+        for table, schema in columns.items():
+            connection.execute(f"CREATE TABLE {table}({schema})")
+            names = [r[1] for r in connection.execute(f"PRAGMA table_info({table})")]
+            marks = ",".join("?" for _ in names)
+            connection.executemany(f"INSERT INTO {table} VALUES ({marks})",
+                [[json.dumps(r[k]) if isinstance(r[k], list) else r[k] for k in names]
+                 for r in package[table]])
+        connection.execute("""CREATE TABLE principle_evidence(principle_id INTEGER REFERENCES principles,
+            source_id INTEGER REFERENCES sources,segment_id INTEGER REFERENCES segments,locator TEXT,
+            excerpt TEXT,relation TEXT)""")
+        for principle in package["principles"]:
+            for link in principle["evidence"]:
+                connection.execute("INSERT INTO principle_evidence VALUES (?,?,?,?,?,?)",
+                    (principle["id"], link["source_id"], link["segment_id"] if link["segment_id"] in
+                     {s["id"] for s in package["segments"]} else None, link["locator"], link["excerpt"],
+                     link["relation"]))
         connection.execute("CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
         connection.executemany("INSERT INTO metadata VALUES (?,?)",
             [(k, json.dumps(v, sort_keys=True)) for k, v in sorted(package.items())
