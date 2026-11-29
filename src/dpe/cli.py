@@ -15,6 +15,7 @@ from dpe.db.migrate import VERSION, check, migrate, version
 from dpe.errors import DPEError, IntegrityFailure
 from dpe.ingest.importer import local_import
 from dpe.models import ResponseMode, Status
+from dpe.runtime.export import export
 from dpe.runtime.session import Session
 from dpe.runtime.smoke import smoke
 from dpe.runtime.settings import change, configure, settings
@@ -99,6 +100,12 @@ def parser():
         if action == "ask":
             runtime.add_argument("question")
             runtime.add_argument("--session", type=Path)
+    bundle = command(top, "export")
+    bundle.add_argument("--subject", required=True)
+    bundle.add_argument("--out", required=True, type=Path)
+    bundle.add_argument("--formats", default="json,text,sqlite")
+    bundle.add_argument("--mode", choices=list(ResponseMode))
+    bundle.add_argument("--timestamp")
     register(top,sub,command)
     return root
 
@@ -132,6 +139,8 @@ def dispatch(db, a):
         return migrate(db) if a.action == "migrate" else check(db)
     if version(db) != VERSION:
         raise DPEError(f"database user_version {version(db)}: expected {VERSION}; run dpe db migrate")
+    if cmd == "export":
+        return export(db, a.subject, a.out, a.formats.split(","), a.mode, a.timestamp)
     if cmd == "smoke":
         return smoke(db, a.subject, a.mode, a.provider)
     if cmd in ("ask", "chat"):
