@@ -2,7 +2,7 @@ from conftest import SEED
 
 
 def test_33_cli_end_to_end(cli, db, sample):
-    assert cli("db", "migrate")["version"] == 4
+    assert cli("db", "migrate")["version"] == 5
     assert cli("subject", "add", "--id", "EXTRA", "--name", "Example")["id"] == "EXTRA"
     assert len(cli("subject", "list")) == 2
     assert cli("subject", "show", "EXTRA")["slug"] == "extra"
