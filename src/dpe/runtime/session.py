@@ -15,6 +15,17 @@ from .providers import select_provider
 from .settings import settings
 
 
+def redact(value, secrets):
+    if isinstance(value, str):
+        for key in secrets:
+            value = value.replace(key, "[redacted]")
+    elif isinstance(value, dict):
+        return {k: redact(v, secrets) for k, v in value.items()}
+    elif isinstance(value, list):
+        return [redact(v, secrets) for v in value]
+    return value
+
+
 class Session:
     def __init__(self, db, sid, mode=None, provider=None, path=None, log=True):
         self.db, self.sid = db, sid
@@ -100,6 +111,10 @@ class Session:
             answer += "\n" + (self.settings["advice_note"] or
                              "This isn't a substitute for professional medical, legal or financial advice.")
         result["answer"] = answer
+        secrets = [os.environ[k] for k in ("DPE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY")
+                   if os.getenv(k)]
+        if secrets:
+            result = redact(result, secrets)
         if kind != "sources_request":
             self.previous = result
         if self.log:
