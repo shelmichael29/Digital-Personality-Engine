@@ -14,7 +14,8 @@ from dpe.db.connection import connect, insert, subject
 from dpe.db.migrate import VERSION, check, migrate, version
 from dpe.errors import DPEError, IntegrityFailure
 from dpe.ingest.importer import local_import
-from dpe.models import Status
+from dpe.models import ResponseMode, Status
+from dpe.runtime.settings import change, configure, settings
 from dpe.retrieval.search import search
 from dpe.seed.legacy_v01 import seed_import
 
@@ -48,6 +49,15 @@ def parser():
     add.add_argument("--id", required=True)
     add.add_argument("--name", required=True)
     add.add_argument("--description")
+    command(subjects,"configure").add_argument("path",type=Path)
+    command(subjects,"settings").add_argument("--subject",required=True)
+    setter = command(subjects,"set")
+    setter.add_argument("--subject",required=True)
+    setter.add_argument("--mode",choices=list(ResponseMode))
+    for flag in ("--disclosure","--advice-note","--corpus-end"):
+        setter.add_argument(flag)
+    for flag in ("--ban","--unban"):
+        setter.add_argument(flag,action="append",default=[])
     command(subjects, "list")
     command(subjects, "show").add_argument("id")
     seed = command(sub(command(top, "seed"), "action"), "import")
@@ -112,6 +122,12 @@ def dispatch(db, a):
     if version(db) != VERSION:
         raise DPEError(f"database user_version {version(db)}: expected {VERSION}; run dpe db migrate")
     if cmd == "subject":
+        if a.action == "settings":
+            return settings(db,a.subject)
+        if a.action == "set":
+            return change(db,a)
+        if a.action == "configure":
+            return configure(db,json.loads(a.path.read_text(encoding="utf8")))
         if a.action == "list":
             return [dict(r) for r in db.execute("SELECT * FROM subjects ORDER BY id")]
         if a.action == "add":
