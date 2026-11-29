@@ -34,6 +34,10 @@ def matches(patterns, text):
 
 
 def period_after(text, corpus_end, today):
+    if re.search(r"\b(?:events? |opinions? )?(?:after|beyond) (?:the corpus|the cutoff|\d{4})\b", text):
+        explicit = re.search(r"\b(?:after|beyond) (\d{4})\b", text)
+        if not explicit or not corpus_end or int(explicit[1]) >= int(corpus_end[:4]):
+            return True
     if not corpus_end:
         return False
     parts = [int(part) for part in corpus_end.split("-")]
