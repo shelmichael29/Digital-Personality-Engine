@@ -22,3 +22,5 @@ dpe consent history --subject FAM-T001 --person FINCH --viewer OWNER
 ```
 
 Administrative changes require an explicit owner or executor viewer. The fixture walkthrough uses only synthetic consent decisions and the local mock. [Recording walkthrough](recordings.md)
+
+A loopback URL forwarded to another machine through a tunnel still counts as local. The owner is responsible for where that endpoint sends personal content.

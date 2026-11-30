@@ -3,12 +3,13 @@
 import hashlib
 import json
 import os
+import shutil
 from contextlib import closing
 from pathlib import Path
 
 from dpe.db.connection import advance_recording_id, insert, now
 from dpe.errors import DPEError, IntegrityFailure
-from dpe.eval.storage import atomic_text, canonical, inside, locked
+from dpe.eval.storage import atomic_text, canonical, identifier, inside, locked, read_json, read_records
 from dpe.intake_policy import transaction
 
 from .access import audit, require_access
@@ -117,6 +118,70 @@ def source_ids(db, sid, key):
     return [row[0] for row in db.execute("SELECT id FROM sources WHERE subject_id=? AND source_key=?", (sid, key))]
 
 
+def eval_run_path(db_path, sid, relative):
+    root = Path(db_path).resolve().parent
+    parts = Path(relative).parts
+    if len(parts) != 4 or parts[:3] != ("eval", identifier(sid), "runs"):
+        raise IntegrityFailure("deletion ledger: invalid evaluation run path")
+    identifier(parts[3])
+    path = inside(root, *parts)
+    if path != path.resolve():
+        raise IntegrityFailure("deletion ledger: unsafe evaluation run path")
+    return path
+
+
+def affected_runs(db_path, record):
+    sid = record["subject_id"]
+    if not sid:
+        return []
+    root = Path(db_path).resolve().parent
+    directory = inside(root, "eval", identifier(sid), "runs")
+    refs = {kind: set(record[plural]) for kind, plural in
+            (("source", "sources"), ("segment", "segments"), ("exchange", "exchanges"))}
+    hashes = set(record["content_sha256"])
+    keys = set(record.get("affected_source_keys", []))
+    if record["kind"] == "recording":
+        keys.add(record["key"])
+
+    def references(value):
+        if isinstance(value, list):
+            return any(references(element) for element in value)
+        if not isinstance(value, dict):
+            return False
+        return (value.get("db_id") in refs.get(value.get("kind"), ())
+                or value.get("source_key") in keys
+                or value.get("source_id") in refs["source"]
+                or value.get("segment_id") in refs["segment"]
+                or value.get("contamination_segment_id") in refs["segment"]
+                or value.get("ref") in refs["segment"]
+                or value.get("exchange_id") in refs["exchange"]
+                or value.get("content_sha256") in hashes or value.get("content_hash") in hashes
+                or any(references(child) for child in value.values()))
+
+    affected = []
+    for run in sorted(directory.glob("*")):
+        if not run.is_dir():
+            continue
+        rel = run.relative_to(root).as_posix()
+        eval_run_path(db_path, sid, rel)
+        manifest = inside(run, "manifest.json")
+        try:
+            data = read_json(manifest)
+            # Earlier personal baselines have no provenance for the exported prompt.
+            legacy = "prompt_only" in data.get("systems", []) and "prompt_only_refs" not in data
+            hit = legacy or references(data.get("prompt_only_refs", []))
+            for name in ("items.jsonl", "responses.jsonl", "fabrication_log.jsonl"):
+                artifact = inside(run, name)
+                if not hit and artifact.exists():
+                    hit = references(read_records(artifact)[1])
+        except DPEError:
+            # Partial or damaged artifacts cannot establish independent provenance.
+            hit = True
+        if hit:
+            affected.append(rel)
+    return affected
+
+
 def plan(db, db_path, kind, sid, key, reason, access, scope=None):
     if not reason or not reason.strip():
         raise DPEError("deletion: a reason is required")
@@ -152,12 +217,17 @@ def plan(db, db_path, kind, sid, key, reason, access, scope=None):
             JOIN segments last ON last.id=x.answer_last_segment
             WHERE g.id=? AND g.ordinal BETWEEN first.ordinal AND last.ordinal""", (seg,)))
     instance = db.execute("SELECT vault_instance FROM vault").fetchone()[0]
-    return dict(kind=kind, subject_id=sid, key=key, reason=reason, at=now(), scope=scope, vault_instance=instance,
+    record = dict(kind=kind, subject_id=sid, key=key, reason=reason, at=now(), scope=scope, vault_instance=instance,
                 actor=access.viewer_key, role=access.role, trust=access.trust, sources=sources, segments=segments,
                 exchanges=sorted(set(exchange_refs)), content_sha256=sorted({row["content_hash"] for row in segment_rows}),
                 media_sha256=sorted({row["sha256"] for row in assets}),
                 media_paths=sorted({row["rel_path"] for row in assets}),
                 sessions=sessions_to_update(db_path, sources, segments, exchange_refs))
+
+    record["affected_source_keys"] = sorted({row[0] for seg in segments for row in db.execute(
+        "SELECT s.source_key FROM sources s JOIN segments g ON s.id=g.source_id WHERE g.id=?", (seg,))})
+    record["eval_runs"] = affected_runs(db_path, record)
+    return record
 
 
 def delete_refs(db, table, column, ids):
@@ -259,6 +329,10 @@ def finish(db, db_path, media, ledger, record):
         if not db.execute("SELECT 1 FROM media_assets WHERE rel_path=? AND state='present'", (rel,)).fetchone():
             inside(media, rel).unlink(missing_ok=True)
     redact_sessions(db_path, record)
+    for rel in set(record.get("eval_runs", [])) | set(affected_runs(db_path, record)):
+        run = eval_run_path(db_path, record["subject_id"], rel)
+        if run.exists():
+            shutil.rmtree(run)
     append(ledger, completed_record(record))
 
 
@@ -299,6 +373,9 @@ def check_ledger(db, db_path):
     for record in rows:
         if record["kind"] == "recording" and source_ids(db, record["subject_id"], record["key"]):
             raise IntegrityFailure("deletion ledger: deleted recording is present")
+        for rel in record.get("eval_runs", []):
+            if eval_run_path(db_path, record["subject_id"], rel).exists():
+                raise IntegrityFailure("deletion ledger: deleted evaluation run is present")
         for ident in record["segments"]:
             row = db.execute("SELECT content_hash FROM segments WHERE id=?", (ident,)).fetchone()
             if row and row[0] in record["content_sha256"]:

@@ -23,10 +23,20 @@ def identifier(value):
     return value
 
 
-def eval_root(explicit=None):
+def eval_root(explicit=None, *, family_db=None):
+    if family_db is not None:
+        db_file = family_db.execute("PRAGMA database_list").fetchone()[2]
+        root = Path(db_file).resolve().parent / "eval"
+        overrides = (explicit, os.getenv("DPE_EVAL_DIR"))
+        if root.is_symlink() or any(value and Path(value).resolve() != root for value in overrides):
+            raise DPEError("personal evaluation must stay inside the vault")
+        explicit = root
+
     path = Path(explicit or os.getenv("DPE_EVAL_DIR") or "data/eval").resolve()
     require_ignored(path, "eval root", directory=True)
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if family_db is not None:
+        path.chmod(0o700)
     return path
 
 

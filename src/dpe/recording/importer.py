@@ -211,10 +211,9 @@ def add_segments(db, sid, source, doc, speakers, labels, body, turns, media, thr
         reasons = reasons_for(body[turn.start:turn.end], turn, turns, threshold)
         asset_id, offset = None, 0
         if media:
-            match = next(((asset_id, asset) for asset_id, asset in media if turn.end_ms <= asset["duration_ms"]), None)
-            if not match:
+            (asset_id, asset), = media
+            if turn.end_ms > asset["duration_ms"]:
                 raise DPEError("transcript timing: turn outside audio duration")
-            asset_id, asset = match
             offset = asset["offset_ms"]
         for span in segment_turns(body, [turn], 1200):
             text = body[span.start:span.end]

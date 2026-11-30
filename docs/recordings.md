@@ -1,6 +1,6 @@
 # Recording packages
 
-A package directory contains `recording.json`, one transcript file, and any audio under `audio/`. Make paths relative to the package directory. The manifest requires the keys shown below with the exceptions described after the example. Replace the example SHA-256 with the audio file's actual hash.
+A package directory contains `recording.json`, one transcript file, and at most one audio file under `audio/`. Make paths relative to the package directory. The manifest requires the keys shown below with the exceptions described after the example. Replace the example SHA-256 with the audio file's actual hash.
 
 ```json
 {
@@ -36,7 +36,7 @@ A package directory contains `recording.json`, one transcript file, and any audi
 
 Package keys are closed. `notes` is optional. `recording_key` is unique within a subject and follows `[A-Z][A-Z0-9-]{2,47}`. Capture origin is `phone`, `wearable`, or `other`. Clock source is `phone_network`, `device_rtc_synced`, `device_rtc_unsynced`, `manual`, or `unknown`. Capture time can be null. A UTC capture time requires nonnegative uncertainty in milliseconds. Device and region boot IDs and monotonic sample positions can be null. A region with a sample position needs a clock rate and a boot ID, defaulting to the device boot ID.
 
-Audio entries accept PCM16 WAV, M4A, MP3, FLAC, Ogg, and Opus. WAV validation checks sample rate, channels, bit depth, and duration within 50 ms. WAV is playable through the CLI. Other formats preserve hashes and media offsets. Use an empty audio list for transcript-only packages. A transcript may include its SHA-256. If the method is `asr`, provide `engine` with `name` and `version`. Other methods are `human`, `publisher`, and `unknown`. Keep consent evidence in separate files and register a grant with `dpe consent grant --evidence`.
+Audio entries accept PCM16 WAV, M4A, MP3, FLAC, Ogg, and Opus. WAV validation checks sample rate, channels, bit depth, and duration within 50 ms. WAV is playable through the CLI. Other formats preserve hashes and media offsets. The example contains the single supported audio entry. Use an empty audio list for transcript-only packages. A transcript may include its SHA-256. If the method is `asr`, provide `engine` with `name` and `version`. Other methods are `human`, `publisher`, and `unknown`. Keep consent evidence in separate files and register a grant with `dpe consent grant --evidence`.
 
 Participants use uppercase labels. Roles are `subject`, `interviewer`, `participant`, and `unknown`. The subject participant must link to the subject's designated person. Unknown labels have the form `UNKNOWN_1` and a null key. A blank audience is owner-only. Add audience using explicit viewer keys or groups with `dpe recording audience KEY --subject ID --viewer OWNER --groups family --viewers GUEST`.
 

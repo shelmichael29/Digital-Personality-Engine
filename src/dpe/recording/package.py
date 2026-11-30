@@ -167,8 +167,11 @@ def _load_package(directory):
             string(value, "audience." + key)
         if len(values) != len(set(values)):
             raise DPEError(f"audience.{key}: repeated key")
+    audio = array(data["audio"], "audio")
+    if len(audio) > 1:
+        raise DPEError("audio: multiple audio files per package are not supported until the wearable package format")
     assets = [asset_data(directory, asset, f"audio[{i}]", device.get("boot_id"), uncertainty or 0)
-              for i, asset in enumerate(array(data["audio"], "audio"), 1)]
+              for i, asset in enumerate(audio, 1)]
     transcript = data["transcript"]
     keys(transcript, "transcript", "path format method", "engine sha256")
     choice(transcript["format"], "transcript.format", {"bracket", "webvtt", "srt", "dpe_json"})

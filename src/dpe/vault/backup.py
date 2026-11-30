@@ -48,6 +48,8 @@ def backup(db, path, output, access):
     if output.exists():
         raise DPEError("backup output already exists")
     media, ledger = paths(db, path)
+    if output.resolve().is_relative_to(path.resolve().parent / "eval"):
+        raise DPEError("vault backup: output cannot be inside the evaluation directory")
     private_path(output, directory=True)
     with locked(ledger.parent):
         check_ledger(db, path)
@@ -61,6 +63,13 @@ def backup(db, path, output, access):
             for session in sorted((path.parent / "sessions").glob("*/*.jsonl")):
                 relative = session.relative_to(path.parent)
                 copy(inside(path.parent, relative), inside(output, relative))
+            eval_dir = inside(path.parent, "eval")
+            for artifact in sorted(eval_dir.rglob("*")):
+                if artifact.is_symlink():
+                    raise DPEError("vault backup: unsafe evaluation artifact")
+                if artifact.is_file():
+                    relative = artifact.relative_to(path.parent)
+                    copy(inside(path.parent, relative), inside(output, relative))
             files = {f.relative_to(output).as_posix(): sha(f) for f in output.rglob("*") if f.is_file()}
             write_json(output / "manifest.json", {"version": 1, "files": files})
         except BaseException:
@@ -78,7 +87,7 @@ def verify_backup(folder):
         raise IntegrityFailure("vault backup: missing required artifacts")
     for rel, digest in files.items():
         path = inside(folder, rel)
-        if (rel not in {"vault.sqlite", "ledger.jsonl"} and not rel.startswith(("media/", "sessions/"))
+        if (rel not in {"vault.sqlite", "ledger.jsonl"} and not rel.startswith(("media/", "sessions/", "eval/"))
                 or not path.is_file() or path.is_symlink() or sha(path) != digest):
             raise IntegrityFailure("vault backup: artifact hash does not match")
     return files
@@ -125,7 +134,8 @@ def _restore(folder, destination, current_ledger, override, get_access):
     media = destination.parent / "media"
     ledger = destination.parent / (vault_id + ".ledger.jsonl")
     session_root = destination.parent / "sessions"
-    for path in (ledger, media, session_root):
+    eval_root = destination.parent / "eval"
+    for path in (ledger, media, session_root, eval_root):
         if path.exists():
             raise DPEError("restore requires a private directory with no existing vault artifacts")
         private_path(path, directory=path != ledger)
@@ -138,6 +148,8 @@ def _restore(folder, destination, current_ledger, override, get_access):
         copy(mirror, stage_ledger)
         if any(rel.startswith("sessions/") for rel in files):
             private_path(stage / "sessions", directory=True, create=True)
+        if any(rel.startswith("eval/") for rel in files):
+            private_path(stage / "eval", directory=True, create=True)
         for rel in files:
             if rel not in {"vault.sqlite", "ledger.jsonl"}:
                 copy(inside(folder, rel), inside(stage, rel))
@@ -165,7 +177,8 @@ def _restore(folder, destination, current_ledger, override, get_access):
 
         published = []
         try:
-            for staged, final in ((stage_ledger, ledger), (stage_media, media), (stage / "sessions", session_root)):
+            for staged, final in ((stage_ledger, ledger), (stage_media, media), (stage / "sessions", session_root),
+                                  (stage / "eval", eval_root)):
                 if staged.exists():
                     staged.rename(final)
                     published.append(final)

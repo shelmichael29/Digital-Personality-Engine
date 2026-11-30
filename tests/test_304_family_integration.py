@@ -11,7 +11,7 @@ from dpe.runtime import session as runtime
 from dpe.runtime.providers import MockProvider, provider_external
 from dpe.vault import ledger
 from test_302_vaults import family  # noqa: F401
-from test_305_recording_packages import builder, import_example, packages  # noqa: F401
+from test_305_recording_packages import builder, import_example, packages, personal_run  # noqa: F401
 
 SID = builder.SUBJECT
 
@@ -103,9 +103,13 @@ def test_324_retention_revocation_preserves_others(packages):  # noqa: F811
     with sqlite3.connect(path) as db:
         clip, = db.execute("SELECT g.id FROM segments g JOIN speakers v ON g.speaker_id=v.id"
                            " WHERE v.is_subject=1 ORDER BY g.id LIMIT 1").fetchone()
+    run = personal_run(path, invoke)
     result = invoke("consent", "revoke", "--subject", SID, "--person", "WREN", "--scope", "retention",
                     "--viewer", "OWNER")
     assert result["tombstone"] == 1
+    intent = json.loads((path.parent / "FAM-TEST.ledger.jsonl").read_text().splitlines()[0])
+    assert intent["eval_runs"] == [run.relative_to(path.parent).as_posix()]
+    assert not run.exists()
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT count(*) FROM segments").fetchone()[0] == 3
         assert db.execute("SELECT state FROM media_assets").fetchone()[0] == "redacted"
@@ -283,8 +287,14 @@ def test_335_shared_audio_deletion_and_voice_redaction(packages):  # noqa: F811
         import_example(invoke, root, key)
     invoke("recording", "delete", "R0001", "--subject", SID, "--viewer", "OWNER", "--reason", "Fixture")
     assert len(list((path.parent / "media").rglob("*.wav"))) == 1
+    with sqlite3.connect(path) as db:
+        refs = [row[0] for row in db.execute("SELECT id FROM segments ORDER BY id")]
+    assert len(refs) == 2
     invoke("consent", "revoke", "--person", "FINCH", "--scope", "retention", "--viewer", "OWNER", "--subject", SID)
     assert not list((path.parent / "media").rglob("*.wav"))
+    for ref in refs:
+        invoke("source", "clip", ref, "--viewer", "OWNER", "--out", root / "redacted.wav", code=2)
+    assert not (root / "redacted.wav").exists()
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT DISTINCT state FROM media_assets").fetchall() == [("redacted",)]
 

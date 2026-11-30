@@ -81,11 +81,14 @@ def exit_status(args, result):
     return 0
 
 
-def require_run_access(db, access, manifest):
+def require_run_access(db, access, manifest, run):
     if not manifest.get("viewer_key"):
         return
     if db is None or access is None or access.viewer_key != manifest["viewer_key"]:
         raise DPEError("viewer required for personal subject")
+    root = eval_root(run.parents[2], family_db=db)
+    if run.parent != inside(root, identifier(manifest["subject_id"]), "runs"):
+        raise DPEError("personal evaluation must stay inside the vault")
     instance = db.execute("SELECT vault_instance FROM vault").fetchone()[0]
     if not instance or instance != manifest.get("vault_instance"):
         raise DPEError("personal evaluation belongs to another vault")
@@ -107,7 +110,7 @@ def dispatch_eval(db, args, *, access=None):
         left, right = run_directory(args.run_a), run_directory(args.run_b)
         for run in (left, right):
             manifest = read_json(inside(run, "manifest.json"))
-            require_run_access(db, access, manifest)
+            require_run_access(db, access, manifest, run)
             if manifest.get("viewer_key"):
                 audit(db, access, "eval compare", manifest["subject_id"], [run.name])
         with ExitStack() as stack:
@@ -117,7 +120,7 @@ def dispatch_eval(db, args, *, access=None):
     if action in {"verify", "sheets", "scores", "judge", "report"}:
         run = run_directory(args.run)
         manifest = read_json(inside(run, "manifest.json"))
-        require_run_access(db, access, manifest)
+        require_run_access(db, access, manifest, run)
         if manifest.get("viewer_key"):
             external = action == "judge" and provider_external(args.provider)
             bind_access(db, access, external=external)
@@ -142,7 +145,7 @@ def dispatch_eval(db, args, *, access=None):
                 merge_flags(run)
                 return result
             return report(run)
-    root = eval_root(args.eval_dir)
+    root = eval_root(args.eval_dir, family_db=db if access else None)
     if action == "holdout":
         if access:
             if access.role != "owner":

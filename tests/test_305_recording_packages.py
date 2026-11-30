@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import sqlite3
 from pathlib import Path
 
@@ -26,7 +27,7 @@ def packages(tmp_path, family):  # noqa: F811
 
 
 def test_305_validate_closed_manifest_and_hash(packages):
-    _, _, root = packages
+    db_file, invoke, root = packages
     with pytest.raises(DPEError, match="R0006.*sha256"):
         load_package(root / "R0006")
     for changes, error in [
@@ -47,6 +48,16 @@ def test_305_validate_closed_manifest_and_hash(packages):
             load_package(path)
         assert "R0001" in str(caught.value) and builder.STORY not in str(caught.value)
         (path / "recording.json").write_text(original)
+
+    builder.edit(path, lambda manifest: manifest["audio"].append(manifest["audio"][0].copy()))
+    message = "R0001: audio: multiple audio files per package are not supported until the wearable package format"
+    with pytest.raises(DPEError, match=message):
+        load_package(path)
+    for command in (("validate", path), ("import", path, "--subject", builder.SUBJECT, "--viewer", "OWNER")):
+        invoke("recording", *command, code=2)
+    with sqlite3.connect(db_file) as db:
+        assert db.execute("SELECT count(*) FROM sources").fetchone()[0] == 0
+    assert not list((db_file.parent / "media").rglob("*.wav"))
 
 
 def test_306_capture_required(packages):
@@ -239,12 +250,36 @@ def test_322_clip_uses_original_frames(packages, tmp_path):
         assert clipped.readframes(clipped.getnframes()) == original.readframes(9600)
 
 
+def personal_run(db_file, invoke, *, systems="prompt_only"):
+    with sqlite3.connect(db_file) as db:
+        db.execute("""INSERT OR IGNORE INTO evaluation_cases(subject_id,case_key,question,expected_behavior,origin)
+                   VALUES(?, 'fixture', 'Where did the fictional lens go?', 'Describe the lens.', 'fixture')""",
+                   (builder.SUBJECT,))
+    result = invoke("eval", "run", "--subject", builder.SUBJECT, "--set", "smoke", "--viewer", "OWNER",
+                    "--provider", "mock", "--systems", systems)
+    assert result["responses"] and result["errors"] == 0
+    return Path(result["run"])
+
+
 def test_323_recording_delete_removes_content(packages):
     path, invoke, root = packages
     import_example(invoke, root, "R0001")
+    args = ("eval", "run", "--subject", builder.SUBJECT, "--set", "smoke", "--viewer", "OWNER")
+    assert "personal evaluation must stay inside the vault" in invoke(*args, "--eval-dir", root / "eval", code=2)
+    assert not (root / "eval").exists()
+    run = personal_run(path, invoke)
+    unaffected = personal_run(path, invoke, systems="generic")
+    if os.name == "posix":
+        assert (path.parent / "eval").stat().st_mode & 0o777 == 0o700
     deleted = invoke("recording", "delete", "R0001", "--subject", builder.SUBJECT, "--viewer", "OWNER",
                      "--reason", "Fixture deletion")
     assert deleted["tombstone"] == 1
+    intent = json.loads((path.parent / "FAM-TEST.ledger.jsonl").read_text().splitlines()[0])
+    assert intent["eval_runs"] == [run.relative_to(path.parent).as_posix()]
+    assert not run.exists() and unaffected.is_dir()
+    run.mkdir()
+    assert "deleted evaluation run is present" in invoke("db", "check", code=3)
+    run.rmdir()
     with sqlite3.connect(path) as db:
         for table in ("segments", "segments_fts", "sources", "media_assets", "speakers", "documents"):
             assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
@@ -256,14 +291,19 @@ def test_323_recording_delete_removes_content(packages):
 def test_325_backup_and_delete_replay(packages, tmp_path):
     path, invoke, root = packages
     import_example(invoke, root, "R0002")
+    run = personal_run(path, invoke).relative_to(path.parent)
+    unrelated = personal_run(path, invoke, systems="generic").relative_to(path.parent)
     backup = tmp_path / "backup"
     invoke("vault", "backup", "--viewer", "OWNER", "--out", backup)
     invoke("recording", "delete", "R0002", "--subject", builder.SUBJECT, "--viewer", "OWNER",
            "--reason", "Fixture deletion")
+    assert (backup / run / "responses.jsonl").is_file()
     new_db = tmp_path / "restored/vault.sqlite"
     restore = ("vault", "restore", backup, "--db", new_db, "--ledger", path.parent / "FAM-TEST.ledger.jsonl",
                "--viewer", "OWNER")
     assert invoke(*restore)["reapplied"] == [1]
+    assert not (new_db.parent / run).exists()
+    assert (new_db.parent / unrelated / "responses.jsonl").is_file()
     assert "already exists" in invoke(*restore, code=2)
     assert invoke("db", "check", "--db", new_db)["integrity"] == "ok"
     with sqlite3.connect(new_db) as db:

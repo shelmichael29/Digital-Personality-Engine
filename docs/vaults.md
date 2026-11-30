@@ -30,3 +30,9 @@ The operator supplies a short administrative reason for deletion. Keep interview
 Backups include the database, present media, private session logs, the ledger at backup time, and artifact hashes. A restore uses a fresh directory and the latest ledger to reapply deletions made since the snapshot. Keep a second copy of the current ledger outside the backup set, for example in a separately protected synced folder. An older backup cannot account for later deletions on its own.
 
 The explicit `--without-current-ledger "reason"` override records the loss in the new vault's ledger and access log. `dpe vault show` displays the warning that deletions made after the backup may have been undone. [Recording walkthrough](recordings.md)
+
+## Personal evaluation and exported copies
+
+Personal evaluation uses the owner-only `eval/` directory beside the vault database. Both `--eval-dir` and `DPE_EVAL_DIR` must point there when supplied. Backups include this directory. Recording deletion and capture or retention revocation erase affected runs, including reviewer packets and reports. Restore replays those deletions before publishing the vault. Earlier personal prompt-only runs inside the vault lack prompt provenance and are removed conservatively.
+
+The owner must remove exports, WAV files written by `dpe source clip`, and any other copies outside the vault. Vault deletion cannot reach those copies, including personal evaluation directories created outside the vault by an earlier build.

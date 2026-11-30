@@ -180,14 +180,14 @@ def run_eval(db, args, *, access=None):
         if origin.get("viewer_key"):
             from .cli import require_run_access
 
-            require_run_access(db, access, origin)
+            require_run_access(db, access, origin, origin_dir)
         if not args.force and "mismatch" in verify(db, origin_dir, access=access).values():
             raise DPEError("from-manifest: inputs differ; run eval verify or pass --force")
         if not args.run_id:
             raise DPEError("from-manifest: --run-id is required")
     sid = identifier(origin["subject_id"] if origin else args.subject or "")
     name = identifier(origin["set"] if origin else args.set or "")
-    root = eval_root(args.eval_dir or (origin_dir.parents[2] if origin else None))
+    root = eval_root(args.eval_dir or (origin_dir.parents[2] if origin else None), family_db=db if access else None)
     mode = origin["mode"] if origin else args.mode or settings(db, sid)["response_mode"]
     systems = origin["systems"] if origin else args.systems.split(",")
     if not systems or len(systems) != len(set(systems)) or set(systems) - set(SYSTEMS):
@@ -219,7 +219,8 @@ def run_eval(db, args, *, access=None):
         transfer_required(db, sid, external)
         if external and header["split"] != "seed":
             raise DPEError("personal holdout transfer requires attributable questions")
-    texts, templates = prompts(db, sid, mode, access=access, external=external)
+    bundle_refs = [] if personal and "prompt_only" in systems else None
+    texts, templates = prompts(db, sid, mode, access=access, external=external, bundle_refs=bundle_refs)
     selected = clean(selected, provider)
     temperature = origin["temperature"] if origin else args.temperature
     max_tokens = origin["max_tokens"] if origin else args.max_tokens
@@ -245,9 +246,14 @@ def run_eval(db, args, *, access=None):
         instance = db.execute("SELECT vault_instance FROM vault").fetchone()[0]
         manifest.update(viewer_key=access.viewer_key, external=external, vault_instance=instance)
         audit(db, access, "eval run", sid, manifest["item_ids"], external=external)
+    if bundle_refs is not None:
+        manifest["prompt_only_refs"] = bundle_refs
     manifest = clean(manifest, provider)
     start = utc()
     run_id = identifier(args.run_id or f'{start:%Y%m%dT%H%M%S%fZ}-{name[:60]}-{records_hash([manifest])[:8]}')
+    if personal and db.execute("""SELECT 1 FROM deletion_ledger l, json_each(l.record, '$.eval_runs') r
+                                WHERE r.value=? LIMIT 1""", (f"eval/{sid}/runs/{run_id}",)).fetchone():
+        raise DPEError("run: id reserved by a deletion tombstone")
     run = inside(root, sid, "runs", run_id)
     with locked(inside(root, sid)):
         return execute(db, args, run, manifest, command, start, selected, items, texts, provider, access=access)

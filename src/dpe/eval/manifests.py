@@ -55,10 +55,13 @@ def corpus_hash(db, sid):
     return records_hash(sorted(records, key=canonical))
 
 
-def prompts(db, sid, mode, *, access=None, external=False):
+def prompts(db, sid, mode, *, access=None, external=False, bundle_refs=None):
     generic = (TEMPLATES / f"generic_{mode}.txt").read_text(encoding="utf8")
     template = Path(instructions.__file__).with_name("templates") / f"{mode}.txt"
     package = collect(db, sid, mode, persist_instructions=False, access=access, external=external)
+    if bundle_refs is not None:
+        for table, kind in (("sources", "source"), ("segments", "segment"), ("exchanges", "exchange")):
+            bundle_refs.extend({"kind": kind, "db_id": row["id"]} for row in package[table])
     texts = dict(generic=generic.format(display_name=subject(db, sid)["display_name"]),
                  prompt_only=render_text_bundle(package), dpe=package["instructions"])
     runtime_template = sha(template.read_text(encoding="utf8"))
