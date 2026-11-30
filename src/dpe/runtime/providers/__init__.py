@@ -16,9 +16,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class ExternalProvider:
-    def __init__(self, name):
+    def __init__(self, name, model=None):
         self.name = name
-        self.model = os.getenv("DPE_MODEL")
+        self.model = model or os.getenv("DPE_MODEL")
         if not self.model:
             raise DPEError("DPE_MODEL is required")
         if name == "anthropic":
@@ -32,6 +32,7 @@ class ExternalProvider:
             raise DPEError(f"{name}: missing API key")
 
     def generate(self, system, messages, max_tokens, temperature):
+        self.usage = None
         body = dict(model=self.model, messages=messages, max_tokens=max_tokens,
                     temperature=temperature)
         headers = {"Content-Type": "application/json"}
@@ -53,6 +54,7 @@ class ExternalProvider:
                     answer = payload["choices"][0]["message"]["content"]
                 if not isinstance(answer, str) or not answer.strip():
                     raise ValueError
+                self.usage = payload.get("usage")
                 return answer
             except HTTPError as exc:
                 with exc:
@@ -107,10 +109,10 @@ class MockProvider:
                                quotes=[], inferred=False))
 
 
-def select_provider(name=None):
+def select_provider(name=None, *, model=None):
     name = name or os.getenv("DPE_PROVIDER") or "mock"
     if name == "mock":
         return MockProvider()
     if name in {"openai_compatible", "anthropic"}:
-        return ExternalProvider(name)
+        return ExternalProvider(name, model)
     raise DPEError(f"provider: unknown provider {name}")

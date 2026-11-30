@@ -1,0 +1,21 @@
+{
+  "manifest_version": 1,
+  "subject_id": "EVAL-001",
+  "source": {
+    "source_key": "NOTEBOOK",
+    "title": "Synthetic Optics Notebook",
+    "source_type": "article",
+    "date_value": "2025-01",
+    "coverage": "full_text",
+    "rights_status": "owned_licensed",
+    "rights_note": "Original synthetic fixture.",
+    "redistributable": true
+  },
+  "files": [
+    {
+      "path": "notebook.txt",
+      "format": "text",
+      "transcript_method": "not_applicable"
+    }
+  ]
+}

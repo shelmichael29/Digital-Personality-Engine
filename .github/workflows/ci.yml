@@ -25,7 +25,7 @@ jobs:
           dpe seed import subjects/JP-001/seed/v0.1.0
           dpe search "responsibility" --subject JP-001 --kind principles --json
           rc=0
-          git grep -nE 'JP-001|Peterson|routines|scripture' -- src/dpe || rc=$?
+          git grep -nE 'JP-001|Peterson|routines|scripture' -- src/dpe templates/eval || rc=$?
           echo "exit=$rc"
           test "$rc" -eq 1
 
@@ -65,4 +65,14 @@ jobs:
           dpe smoke --subject JP-001 --mode first_person
           dpe smoke --subject JP-001 --mode third_person
           dpe export --subject JP-001 --out build/export --timestamp 2026-01-01T00:00:00Z
+          dpe db check
+
+      - name: Verify M4 evaluation command transcript
+        env:
+          DPE_DB: ${{ runner.temp }}/eval.sqlite
+        run: |
+          dpe db migrate
+          dpe seed import subjects/JP-001/seed/v0.1.0
+          dpe eval run --subject JP-001 --set smoke --eval-dir build/eval --seed 1 --run-id smoke
+          dpe eval sheets --run build/eval/JP-001/runs/smoke --reviewers R1,R2
           dpe db check

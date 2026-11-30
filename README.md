@@ -58,3 +58,38 @@ dpe db check
 ```
 
 Use `dpe chat --subject JP-001` for an interactive session. For a manual live smoke run, set the provider, model and corresponding API key in your environment, then run `DPE_LIVE=1 pytest -q -m live`. See [runtime](docs/runtime.md) and [export](docs/export.md).
+
+## Evaluation
+
+Run the three-system comparison offline against the built-in smoke cases after installing the development extras.
+
+```sh
+pip install -e ".[dev]" && ruff check . && pytest -q && pytest -q -m slow
+dpe db migrate
+dpe seed import subjects/JP-001/seed/v0.1.0
+dpe eval run --subject JP-001 --set smoke --eval-dir build/eval --seed 1
+dpe eval sheets --run build/eval/JP-001/runs/<run_id> --reviewers R1,R2
+dpe db check
+```
+
+Replace `<run_id>` with the ID printed by the run. The synthetic fixture walkthrough covers holdout build and curation, importing completed sheets, reporting, verifying, replaying, and comparing. [Evaluation guide](docs/eval.md)
+
+### Manual walkthrough for real holdouts
+
+On the machine that holds the private transcripts, set `DPE_PROVIDER`, `DPE_MODEL`, and the provider's API key in your environment. Select only the registered development sources. Replace the example source keys and run ID with your own.
+
+```sh
+dpe eval holdout build --subject JP-001 --register intake/holdout_register.csv \
+  --holdout-dir intake/holdout --set dev-baseline --split dev --sources KEY1,KEY2,KEY3
+# Edit include and context_note in data/eval/JP-001/sets/dev-baseline.curation.csv.
+dpe eval holdout curate --subject JP-001 --set dev-baseline data/eval/JP-001/sets/dev-baseline.curation.csv
+dpe eval run --subject JP-001 --set dev-baseline --seed 1 --run-id dev-review
+RUN=data/eval/JP-001/runs/dev-review
+dpe eval sheets --run "$RUN" --reviewers R1,R2
+# Give each reviewer only their own CSV and packet, then import the completed sheets.
+dpe eval scores import --run "$RUN" --reviewer R1 "$RUN/sheets/R1.csv"
+dpe eval scores import --run "$RUN" --reviewer R2 "$RUN/sheets/R2.csv"
+dpe eval report --run "$RUN"
+```
+
+Use `report_shareable.md` for review. Keep the run directory and private report local. The generation provider receives the holdout questions and any context notes. Keep final holdouts for M8.

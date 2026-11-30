@@ -19,10 +19,11 @@ def rows(db, sql, *args):
     return [dict(r) for r in db.execute(sql, args)]
 
 
-def collect(db, sid, mode):
+def collect(db, sid, mode, *, persist_instructions=True):
     name = subject(db, sid)["display_name"]
     config = settings(db, sid)
-    instructions, digest = assemble(db, sid, name, mode, config["banned_phrases"])
+    instructions, digest = assemble(db, sid, name, mode, config["banned_phrases"],
+                                    persist=persist_instructions)
     sources = rows(db, f"""SELECT s.id,s.source_key,s.title,s.source_type,s.rights_status,s.redistributable,
         coalesce(s.recording_date,s.date_value) effective_date,s.date_basis FROM sources s
         WHERE s.subject_id=? AND ({VISIBLE_SOURCE}) ORDER BY s.source_key""", sid)
@@ -106,6 +107,25 @@ def sqlite_bundle(path, package):
         connection.close()
 
 
+def render_text_bundle(package):
+    sections = ["# " + LABEL, package["disclosure"], package["instructions"], "## Principles"]
+    for p in package["principles"]:
+        sections.extend([p["summary"], json.dumps(p["evidence"], ensure_ascii=False)])
+    sections.append("## Source index")
+    sections.extend(f'{s["source_key"]} — {s["title"]}' for s in package["sources"])
+    sections.append("## Segments")
+    for seg in package["segments"]:
+        sections.append(f'{seg["locator"]} | speaker_label={seg["speaker_label"]} | '
+                        f'is_subject={seg["is_subject"]} | attribution_confidence='
+                        f'{seg["attribution_confidence"]}\n{seg["text"]}')
+    sections.append("## Exchanges")
+    for exchange in package["exchanges"]:
+        for side in exchange["sides"]:
+            sections.append(f'Exchange {exchange["id"]} | evidence_side={side["evidence_side"]} | '
+                            f'speaker_label={side["speaker_label"]}\n{side["text"]}')
+    return "\n\n".join(sections) + "\n"
+
+
 def export(db, sid, out, formats, mode, timestamp):
     out = Path(out)
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
@@ -127,22 +147,7 @@ def export(db, sid, out, formats, mode, timestamp):
         if "sqlite" in formats:
             sqlite_bundle(stage / "package.sqlite", package)
         if "text" in formats:
-            sections = ["# " + LABEL, package["disclosure"], package["instructions"], "## Principles"]
-            for p in package["principles"]:
-                sections.extend([p["summary"], json.dumps(p["evidence"], ensure_ascii=False)])
-            sections.append("## Source index")
-            sections.extend(f'{s["source_key"]} — {s["title"]}' for s in package["sources"])
-            sections.append("## Segments")
-            for seg in package["segments"]:
-                sections.append(f'{seg["locator"]} | speaker_label={seg["speaker_label"]} | '
-                                f'is_subject={seg["is_subject"]} | attribution_confidence='
-                                f'{seg["attribution_confidence"]}\n{seg["text"]}')
-            sections.append("## Exchanges")
-            for exchange in package["exchanges"]:
-                for side in exchange["sides"]:
-                    sections.append(f'Exchange {exchange["id"]} | evidence_side={side["evidence_side"]} | '
-                                    f'speaker_label={side["speaker_label"]}\n{side["text"]}')
-            (stage / "profile.md").write_text("\n\n".join(sections) + "\n")
+            (stage / "profile.md").write_text(render_text_bundle(package))
         for file in sorted(stage.iterdir()):
             manifest["files"][file.name] = hashlib.sha256(file.read_bytes()).hexdigest()
         (stage / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2))

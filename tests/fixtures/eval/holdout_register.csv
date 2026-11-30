@@ -1,0 +1,5 @@
+source_key,sha256,date_value,reason_selected,reserved_on,reserved_by
+BENCH-A,6867bc6d62d887314c1633fe74b52d28aa611f247c69effaca3d28f79b3ef3ea,2025-02-03,Synthetic fixture,2025-02-04,Fixture
+BENCH-B,477bbaf6ede741c8a7da7f56d45053bd679dd21b2fed7061f2fc5b82c57405ed,2025-02-03,Synthetic fixture,2025-02-04,Fixture
+BENCH-C,83233a8e79955037a4f42fdbdf0dcce00a5a7d379ed3869d9354dc9728d82a96,2025-02-03,Synthetic fixture,2025-02-04,Fixture
+BENCH-WRONG,0000000000000000000000000000000000000000000000000000000000000000,2025-02-03,Synthetic fixture,2025-02-04,Fixture

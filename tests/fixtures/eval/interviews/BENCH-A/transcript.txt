@@ -1,0 +1,8 @@
+HOST: How would you set up an amber prism before starting the first measurement?
+MAKER: We first lay paper markers around the four edges of the tray and place the prism at its center. Once the reflection stops moving we record its position. If the floor shakes we wait and take several independent readings before deciding whether the result is repeatable.
+HOST: Why did you mark the lid?
+MAKER: To find it.
+HOST: What sequence should a new apprentice follow while checking the secondary bench?
+MAKER: The apprentice begins with a clean tray and an empty ledger. They then mark each sample in arrival order and inspect their labels before changing anything. The last step is to compare the paper list with the physical trays and ask one colleague to review.
+HOST: What other equipment belongs in the supplemental kit?
+MAKER: The spare kit contains two soft brushes and several blank slips for replacement tags. The crew also keeps a pair of wooden spacers and a broad ruler in the cabinet so any visitor can repeat the measuring procedure consistently under the same conditions.

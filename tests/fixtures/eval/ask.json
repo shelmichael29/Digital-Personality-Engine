@@ -1,0 +1,18 @@
+{
+  "amber prism": {
+    "answer": "Record the amber prism position once the reflection stabilizes.",
+    "evidence_ids": [
+      "E1"
+    ],
+    "quotes": [],
+    "inferred": false
+  },
+  "violet gauge": {
+    "answer": "Confirm the violet gauge reading after changing the frame position.",
+    "evidence_ids": [
+      "E1"
+    ],
+    "quotes": [],
+    "inferred": false
+  }
+}

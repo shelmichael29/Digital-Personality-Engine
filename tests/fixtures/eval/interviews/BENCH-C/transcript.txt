@@ -1,0 +1,4 @@
+HOST: Where had the silver beam been positioned during the cold test?
+MAKER: During the simulated winter trial the silver balance beam rested gently against the brass guide rail while three apprentices counted each vibration and compared the readings to their reference notebook. They repeated the calibration twice before returning the whole assembly safely into the locked workshop cabinet.
+HOST: When did the yellow light blink without any warning from the timer?
+MAKER: Before lunch.

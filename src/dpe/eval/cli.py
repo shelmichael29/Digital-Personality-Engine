@@ -1,6 +1,14 @@
-from dpe.errors import DPEError
-from .sets import build, curate, set_path
-from .storage import eval_root, identifier, inside, read_records, records_hash
+from contextlib import ExitStack
+
+from dpe.models import ResponseMode
+
+from .audit import merge_flags
+from .blind import import_scores, sheets
+from .judge import judge
+from .report import compare, report
+from .runs import run_eval, verify
+from .sets import build, curate, load_set
+from .storage import eval_root, identifier, inside, locked, read_json, run_directory
 
 
 def register_eval(top, sub, command):
@@ -26,33 +34,85 @@ def register_eval(top, sub, command):
             cmd.add_argument("--max-question-chars", type=int, default=1200)
             cmd.add_argument("--max-items-per-source", type=int, default=15)
 
+    run = command(actions, "run")
+    for option in ("subject", "set", "eval-dir", "provider", "run-id", "from-manifest"):
+        run.add_argument("--" + option)
+    run.add_argument("--systems", default="generic,prompt_only,dpe")
+    run.add_argument("--mode", choices=list(ResponseMode))
+    run.add_argument("--seed", type=int, default=0)
+    run.add_argument("--limit", type=int)
+    run.add_argument("--temperature", type=float, default=0)
+    run.add_argument("--max-tokens", type=int, default=1024)
+    for option in ("resume", "final", "allow-reuse", "force"):
+        run.add_argument("--" + option, action="store_true")
 
-def smoke_items(db, sid):
-    items = []
-    for row in db.execute("""SELECT id,case_key,question,expected_behavior FROM evaluation_cases
-        WHERE subject_id=? AND case_kind='smoke' ORDER BY case_key""", (sid,)):
-        principles = [r[0] for r in db.execute("""SELECT p.summary FROM evaluation_case_principles e
-            JOIN principles p ON p.id=e.principle_id WHERE e.case_id=? ORDER BY p.principle_key""", (row["id"],))]
-        items.append(dict(item_id=row["case_key"], question=row["question"], include=1,
-                          split="seed", source_key=None, context_note="", exclude_reason="",
-                          reference_answer="\n".join([row["expected_behavior"], *principles])))
-    return items
+    scores = sub(command(actions, "scores"), "operation")
+    for parent, name in ((actions, "verify"), (actions, "sheets"), (scores, "import"),
+                         (actions, "judge"), (actions, "report")):
+        cmd = command(parent, name)
+        cmd.add_argument("--run", required=True)
+        if name == "sheets":
+            cmd.add_argument("--reviewers", required=True)
+            cmd.add_argument("--seed", type=int)
+        elif name == "import":
+            cmd.add_argument("--reviewer", required=True)
+            cmd.add_argument("file")
+        elif name == "judge":
+            cmd.add_argument("--provider", required=True)
+            cmd.add_argument("--model", required=True)
+            cmd.add_argument("--judge-sees-reference", action="store_true")
+    comparison = command(actions, "compare")
+    comparison.add_argument("run_a")
+    comparison.add_argument("run_b")
 
 
-def load_set(db, root, sid, name):
-    if name == "smoke":
-        items = smoke_items(db, sid)
-        return {"split": "seed", "sha256": records_hash(items)}, items
-    header, items = read_records(set_path(root, sid, name))
-    if header.get("sha256") != records_hash(items):
-        raise DPEError("set: records do not match header hash")
-    return header, items
+def run_only(args):
+    return args.eval_action in {"sheets", "scores", "judge", "report", "compare"}
+
+
+def exit_status(args, result):
+    if args.eval_action in {"run", "judge"} and result["errors"]:
+        return 2
+    if args.eval_action == "verify" and "mismatch" in result.values():
+        return 2
+    return 0
 
 
 def dispatch_eval(db, args):
+    action = args.eval_action
+    if action == "run":
+        return run_eval(db, args)
+    if action == "compare":
+        left, right = run_directory(args.run_a), run_directory(args.run_b)
+        with ExitStack() as stack:
+            for subject_dir in sorted({left.parents[1], right.parents[1]}):
+                stack.enter_context(locked(subject_dir))
+            return compare(left, right)
+    if action in {"verify", "sheets", "scores", "judge", "report"}:
+        run = run_directory(args.run)
+        if action == "judge":
+            return judge(run, args.provider, args.model, args.judge_sees_reference)
+        with locked(run.parents[1]):
+            if action == "verify":
+                return verify(db, run)
+            if action == "sheets":
+                seed = args.seed
+                if seed is None:
+                    seed = read_json(inside(run, "manifest.json"))["seed"]
+                return sheets(run, args.reviewers.split(","), seed)
+            if action == "scores":
+                result = import_scores(run, args.reviewer, args.file)
+                merge_flags(run)
+                return result
+            return report(run)
     root = eval_root(args.eval_dir)
-    if args.eval_action == "holdout":
-        return build(db, root, args) if args.operation == "build" else curate(root, args)
+    if action == "holdout":
+        with locked(inside(root, identifier(args.subject))):
+            return build(db, root, args) if args.operation == "build" else curate(root, args)
+    return show_sets(db, root, args)
+
+
+def show_sets(db, root, args):
     if args.operation == "list":
         directory = inside(root, identifier(args.subject), "sets")
         names = ["smoke", *sorted(p.stem for p in directory.glob("*.jsonl"))]
