@@ -69,10 +69,13 @@ def judge_items(run, manifest, provider, sees_reference):
         for attempt in range(2):
             if holdout and provider.name != "mock":
                 record_exposure(run, manifest, [item_id], provider, ["judge"], reference_sent=reference_sent)
+            raw = None
             try:
                 raw = Generation(provider, 0, 1024, lambda: None).generate(instructions, messages)
                 scores = parse_scores(raw, mapping, reference_sent)
             except (DPEError, ValueError, TypeError):
+                if raw is not None:
+                    messages.append(dict(role="assistant", content=raw))
                 messages.append(dict(role="user", content="Repair: return exactly the required JSON schema."))
             else:
                 rows.extend(dict(item_id=item_id, system=system, **scores[letter])

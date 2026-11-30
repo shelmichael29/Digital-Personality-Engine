@@ -1,6 +1,5 @@
 """Run fresh sessions and preserve reproducible inputs and provider exposure."""
 
-import json
 import math
 import os
 from collections import Counter
@@ -94,16 +93,7 @@ def response(db, item, system, manifest, texts, provider, before_call):
             record.update(evidence_ids=ids, deterministic=generation.calls == 0,
                           provider=provider.name, model=provider.model, runtime=result)
         else:
-            content = json.dumps(dict(question=question, evidence=[]), ensure_ascii=False)
-            raw = generation.generate(texts[system], [dict(role="user", content=content)])
-            if provider.name == "mock":
-                # The M3 mock's default response uses the grounded JSON envelope.
-                try:
-                    value = json.loads(raw)
-                    if isinstance(value, dict) and isinstance(value.get("answer"), str):
-                        raw = value["answer"]
-                except ValueError:
-                    pass
+            raw = generation.generate(texts[system], [dict(role="user", content=question)])
     except DPEError:
         # Provider errors can echo either prompt or credentials.
         record["error"] = "generation failed"
@@ -166,6 +156,7 @@ def mock_script_hash(provider):
 
 def mock_for_system(provider, system):
     mock = deepcopy(provider)
+    mock.plain_text = system != "dpe"
     if "__eval_systems__" in mock.script:
         scripts = mock.script.pop("__eval_systems__")
         if not isinstance(scripts, dict) or not isinstance(scripts.get(system, {}), dict):

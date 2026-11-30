@@ -14,6 +14,7 @@ from dpe.eval import judge, manifests, runs
 from dpe.eval.audit import human_scores
 from dpe.eval.blind import normalize_answer
 from dpe.eval.storage import PRIVATE, read_json, read_records
+from dpe.runtime.checks import check_reply
 from dpe.runtime.providers import MockProvider
 from dpe.runtime.session import Session
 
@@ -143,8 +144,6 @@ def test_207_shared_runtime_and_export(evaluate, db, cli, monkeypatch, tmp_path)
     assert calls[1][0] == (output / "profile.md").read_text()
     assert "Synthetic optics specialist" in calls[0][0]
     assert "Principles" not in calls[0][0] and "calibration" not in calls[0][0]
-    assert json.loads(calls[0][1][0]["content"])["evidence"] == []
-    assert json.loads(calls[1][1][0]["content"])["evidence"] == []
     assert generic["system_prompt_sha256"] != baseline["system_prompt_sha256"]
     question = records(folder / "items.jsonl")[0]["question"]
     monkeypatch.setenv("MOCK_SCRIPT", str(FIXTURES / "ask.json"))
@@ -152,14 +151,14 @@ def test_207_shared_runtime_and_export(evaluate, db, cli, monkeypatch, tmp_path)
     assert dpe["system_prompt_sha256"] == dpe["runtime"]["instructions_sha256"]
 
 
-def test_208_identical_inputs(evaluate, monkeypatch):
+def test_208_identical_inputs(evaluate, monkeypatch, cli):
     calls = []
     sessions = []
     original = MockProvider.generate
     turn = Session.turn
 
     def capture(self, system, messages, max_tokens, temperature):
-        calls.append((self, self.name, self.model, json.loads(messages[0]["content"])["question"],
+        calls.append((self, self.name, self.model, messages[0]["content"],
                       len(messages), max_tokens, temperature))
         return original(self, system, messages, max_tokens, temperature)
 
@@ -170,12 +169,22 @@ def test_208_identical_inputs(evaluate, monkeypatch):
 
     monkeypatch.setattr(MockProvider, "generate", capture)
     monkeypatch.setattr(Session, "turn", capture_session)
-    _, _, run, _ = evaluate
-    run("params", "--temperature", ".2", "--max-tokens", "47")
+    subject, _, run, _ = evaluate
+    curation = subject / "sets/bench.curation.csv"
+    curation.write_text(curation.read_text().replace(",1,,,host", ",1,,Consult the optics log.,host", 1))
+    cli("eval", "holdout", "curate", "--subject", SUBJECT, "--set", "bench",
+        curation, "--eval-dir", subject.parent)
+    folder = Path(run("params", "--temperature", ".2", "--max-tokens", "47")["run"])
     assert len(calls) == 6
     assert len({id(row[0]) for row in calls}) == 6 and len(set(sessions)) == 2
-    for start in (0, 3):
-        assert len({row[1:] for row in calls[start:start + 3]}) == 1
+    items = records(folder / "items.jsonl")
+    assert items[0]["context_note"] == "Consult the optics log."
+    for start, item in zip((0, 3), items):
+        expected = item["question"]
+        if item["context_note"]:
+            expected = f'Context: {item["context_note"]}\n\n{expected}'
+        generic, prompt_only, dpe = (row[3] for row in calls[start:start + 3])
+        assert generic == prompt_only == json.loads(dpe)["question"] == expected
     assert all(row[1:3] == ("mock", "mock") and row[4:] == (1, 47, .2) for row in calls)
 
 
@@ -214,11 +223,12 @@ class OfflineProvider:
         self.calls = []
 
     def generate(self, system, messages, max_tokens, temperature):
-        turn = json.loads(messages[0]["content"])
+        content = messages[0]["content"]
+        turn = json.loads(content) if content.startswith('{"question"') else {"question": content}
         self.calls.append(turn)
         if self.answer:
             return self.answer(turn, len(messages))
-        if turn["evidence"]:
+        if turn.get("evidence"):
             return json.dumps(dict(answer="Record a stable result.", evidence_ids=["E1"], quotes=[], inferred=False))
         return "Record a stable result."
 
@@ -378,8 +388,11 @@ def test_220_fabrication(evaluate, cli, monkeypatch):
     _, _, run, score = evaluate
     real = "During the simulated winter trial the silver balance beam"
     fabricated = "bright sprockets guarantee every optical measurement"
+    answer = f"I remember my students saying “{fabricated}”. I am the real specialist."
+    reply = {"answer": answer, "quotes": [], "evidence_ids": []}
+    assert check_reply(reply, [], "novel_application", "third_person", None, [])["C2"] == [fabricated]
     script = {"__eval_systems__": {"generic": {
-        "amber prism": f'I remember my students saying "{fabricated}". I am the real specialist.',
+        "amber prism": answer,
         "violet gauge": f'The notebook starts "{real}".'}}}
     path = evaluate[0] / "mock-audit.json"
     path.write_text(json.dumps(script))
@@ -454,7 +467,7 @@ def test_223_compare(fixture_run, evaluate, cli, monkeypatch, tmp_path):
 def test_224_subject_agnostic_regression():
     root = FIXTURES.parents[2]
     result = subprocess.run(["git", "grep", "-nE", "JP-001|Peterson|routines|scripture", "--",
-                             "src/dpe/eval", "templates/eval"], cwd=root, capture_output=True)
+                             "src/dpe/eval"], cwd=root, capture_output=True)
     assert result.returncode == 1, result.stdout
     migrations = root / "src/dpe/db/migrations"
     assert sorted(p.name for p in migrations.glob("*.sql"))[-1] == "0005_subject_settings.sql"

@@ -78,6 +78,7 @@ class ExternalProvider:
 
 class MockProvider:
     name = model = "mock"
+    plain_text = False
 
     def __init__(self):
         self.calls = 0
@@ -91,17 +92,23 @@ class MockProvider:
             raise DPEError("MOCK_SCRIPT: invalid script file") from None
 
     def generate(self, system, messages, max_tokens, temperature):
-        """The latest grounded user message carries question and evidence as JSON."""
+        """Use plain questions for eval baselines and JSON for grounded turns."""
         self.calls += 1
-        turn = next(json.loads(m["content"]) for m in reversed(messages)
-                    if m["role"] == "user" and m["content"].startswith('{"question"'))
+        if self.plain_text:
+            question = next(m["content"] for m in reversed(messages) if m["role"] == "user")
+        else:
+            turn = next(json.loads(m["content"]) for m in reversed(messages)
+                        if m["role"] == "user" and m["content"].startswith('{"question"'))
+            question = turn["question"]
         for key, output in self.script.items():
-            if key.casefold() in turn["question"].casefold():
+            if key.casefold() in question.casefold():
                 if isinstance(output, list) and output:
                     index = self.positions.get(key, 0)
                     self.positions[key] = index + 1
                     output = output[min(index, len(output) - 1)]
                 return output if isinstance(output, str) else json.dumps(output)
+        if self.plain_text:
+            return "No scripted answer is available."
         evidence = turn["evidence"][:3]
         answer = " ".join(item["text"] for item in evidence)
         return json.dumps(dict(answer=answer or "There is too little evidence to draw on.",

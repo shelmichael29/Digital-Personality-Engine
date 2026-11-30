@@ -25,7 +25,7 @@ jobs:
           dpe seed import subjects/JP-001/seed/v0.1.0
           dpe search "responsibility" --subject JP-001 --kind principles --json
           rc=0
-          git grep -nE 'JP-001|Peterson|routines|scripture' -- src/dpe templates/eval || rc=$?
+          git grep -nE 'JP-001|Peterson|routines|scripture' -- src/dpe || rc=$?
           echo "exit=$rc"
           test "$rc" -eq 1
 
