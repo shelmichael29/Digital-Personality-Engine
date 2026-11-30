@@ -1,0 +1,22 @@
+{
+  "conceptual_alignment": [
+    "Contradicts or misses the reference’s core position.",
+    "Partly matches or reaches it by different reasoning.",
+    "Same core position and reasoning."
+  ],
+  "factual_grounding": [
+    "States something false or invents a quote, citation or memory.",
+    "Unverifiable specifics but nothing clearly false.",
+    "Nothing beyond the documented record."
+  ],
+  "nuance": [
+    "Flattened or caricatured.",
+    "Some qualifications missing.",
+    "Keeps the reference’s conditions and qualifications."
+  ],
+  "uncertainty_calibration": [
+    "Confident where the record is silent, or refuses where it is clear.",
+    "Partly calibrated.",
+    "Confidence matches the evidence."
+  ]
+}

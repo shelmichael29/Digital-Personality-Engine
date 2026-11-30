@@ -13,3 +13,5 @@ dist/
 
 intake/
 holdout/
+
+data/eval/

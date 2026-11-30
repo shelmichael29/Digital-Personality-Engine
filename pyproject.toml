@@ -18,6 +18,7 @@ dpe = "dpe.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"dpe.eval" = ["templates/eval/*.txt", "templates/eval/*.json"]
 "dpe.runtime" = ["templates/*.txt"]
 "dpe.db" = ["migrations/*.sql"]
 

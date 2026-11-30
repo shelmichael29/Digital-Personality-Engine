@@ -12,6 +12,7 @@ from dpe.intake import intake
 from dpe.config import db_path
 from dpe.db.connection import connect, insert, subject
 from dpe.db.migrate import VERSION, check, migrate, version
+from dpe.eval.cli import dispatch_eval, register_eval
 from dpe.errors import DPEError, IntegrityFailure
 from dpe.ingest.importer import local_import
 from dpe.models import ResponseMode, Status
@@ -107,6 +108,7 @@ def parser():
     bundle.add_argument("--formats", default="json,text,sqlite")
     bundle.add_argument("--mode", choices=list(ResponseMode))
     bundle.add_argument("--timestamp")
+    register_eval(top, sub, command)
     register(top,sub,command)
     return root
 
@@ -140,6 +142,8 @@ def dispatch(db, a):
         return migrate(db) if a.action == "migrate" else check(db)
     if version(db) != VERSION:
         raise DPEError(f"database user_version {version(db)}: expected {VERSION}; run dpe db migrate")
+    if cmd == "eval":
+        return dispatch_eval(db, a)
     if cmd == "export":
         return export(db, a.subject, a.out, a.formats.split(","), a.mode, a.timestamp)
     if cmd == "smoke":
