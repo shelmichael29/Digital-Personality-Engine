@@ -108,3 +108,21 @@ dpe db check
 ```
 
 The family CLI uses a trusted local viewer declaration. Restrict OS access to the vault and enable disk encryption. Keep real family recordings outside milestone testing. [Vaults](docs/vaults.md) · [Consent](docs/consent.md) · [Recording packages](docs/recordings.md)
+
+## Local transcription
+
+Install `pip install -e ".[asr]"` and FFmpeg to use locally prepared WhisperX models. DPE never downloads model files. Run `dpe asr check --model-dir DIR --write-lock` after preparing the documented layout. See [Transcription](docs/transcription.md) for model custody, consent, anonymous speaker mapping and quality measurement.
+
+The offline synthetic family walkthrough includes transcription with `--engine mock`, two-file timeline import, quarantine, clips, a benchmark and staging deletion.
+
+```sh
+python tests/fixtures/family/walkthrough.py --root build/m5-family-demo
+```
+
+Manual model check after review, with operator-prepared reference packages and local model files:
+
+```sh
+dpe asr bench --engine whisperx --model-dir DIR --ref REFERENCE_PACKAGES --hyp-out PRIVATE_REPORT_DIR --viewer OWNER
+```
+
+Personal benchmark output must be inside `<vault dir>/eval/asr/`.

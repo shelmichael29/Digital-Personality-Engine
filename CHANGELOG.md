@@ -1,3 +1,7 @@
+# 0.5.1
+
+Adds offline local transcription with explicit speaker assignment, private staging and deletion coverage, word timings and engine provenance, v2 recordings with unambiguous multi-file timelines, and local WER/DER benchmarks. WhisperX is an optional extra. Schema 7 adds transcription provenance, words and the external-ASR allow-list.
+
 # 0.5.0
 
 Adds isolated family vaults, append-only consent, private recording imports, speaker quarantine, viewer-gated retrieval and WAV clips. Schema 6 adds auditable local access, private session handling, and repairable deletion with a hash-chained restore ledger. Public vaults gain WebVTT and SRT imports.

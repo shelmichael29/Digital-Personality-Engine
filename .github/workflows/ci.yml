@@ -77,6 +77,10 @@ jobs:
           dpe eval sheets --run build/eval/JP-001/runs/smoke --reviewers R1,R2
           dpe db check
 
+      - name: Verify base install stays independent of ASR
+        run: |
+          python -c "import importlib.util; import dpe, dpe.asr.registry; assert importlib.util.find_spec('torch') is None"
+
       - name: Verify M5 synthetic family workflow
         run: |
           python tests/fixtures/family/walkthrough.py --root build/m5-family-ci

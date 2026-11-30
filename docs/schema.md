@@ -175,3 +175,7 @@ Documents and holdouts gain minhash3 and shingles3. The migration fingerprints e
 subject_settings has one row per subject. Migration back-fills existing subjects and an insert trigger initializes new subjects. response_mode defaults to third_person. Optional disclosure_text, advice_note and corpus_end_override customize conversation behavior. banned_phrases_json defaults to an empty list. updated_at records settings changes. Generated instruction versions are stored in subject_assets with a content digest.
 
 The query_expansions_json column defaults to an empty JSON object. Subject descriptors map case-insensitive question terms to lists of retrieval terms in query_expansions. Configuring or importing a subject applies its map. The nullable evaluation_cases.expected_class records an explicit routing expectation. A descriptor can set expected_classes by case key on initial or repeated seed import without modifying the versioned seed assets.
+
+## Schema 7
+
+Migration `0007_transcription.sql` adds `vault.external_asr_allowed` (null allows none), `transcription_runs` and `segment_words`. Transcription provenance cascades with source deletion. Word rows cascade with their segment. Word times are nullable recording-timeline positions. Deletion intents also identify transcription rows and private staged packages so ledger replay and integrity checks cover them. No ASR content is added to FTS.

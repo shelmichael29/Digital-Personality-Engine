@@ -24,3 +24,9 @@ dpe consent history --subject FAM-T001 --person FINCH --viewer OWNER
 Administrative changes require an explicit owner or executor viewer. The fixture walkthrough uses only synthetic consent decisions and the local mock. [Recording walkthrough](recordings.md)
 
 A loopback URL forwarded to another machine through a tunnel still counts as local. The owner is responsible for where that endpoint sends personal content.
+
+## Transcription
+
+Local transcription requires capture and retention from every identified participant before reading audio. Mapping anonymous engine labels is an explicit owner or executor action. Unmapped speakers remain recording-local unknowns. Persona-use consent continues to gate subject evidence after import.
+
+An external transcriber additionally requires active capture, retention and transfer from every declared participant and the subject, a vault allow-list entry, and zero unknown participants. The registry enforces these gates before opening audio. An external result with more speakers than declared is discarded and logged by recording id. No hosted adapter ships in 0.5.1.
