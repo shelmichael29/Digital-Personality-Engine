@@ -238,7 +238,9 @@ def apply_database(db, record):
 def redact_sessions(db_path, record):
     root = Path(db_path).resolve().parent
     replacement = f'[redacted: {record["seq"]}]'
-    for rel in record["sessions"]:
+    # An older backup can contain sessions that were later renamed or removed.
+    restored = sessions_to_update(db_path, record["sources"], record["segments"], record["exchanges"])
+    for rel in sorted(set(record["sessions"]) | set(restored)):
         path = inside(root, rel)
         if not path.exists():
             continue

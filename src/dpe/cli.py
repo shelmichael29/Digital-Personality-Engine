@@ -292,11 +292,18 @@ def dispatch(db, a, path=None):
             audit(db, access, "search", a.subject, refs)
         return found
     if a.action == "list":
-        return [dict(r) for r in db.execute("SELECT * FROM sources WHERE subject_id=? ORDER BY source_key", (a.subject,))]
+        return [public_source(r) for r in db.execute("SELECT * FROM sources WHERE subject_id=? ORDER BY source_key",
+                                                     (a.subject,))]
     row = db.execute("SELECT * FROM sources WHERE subject_id=? AND source_key=?", (a.subject, a.key)).fetchone()
     if not row:
         raise DPEError(f"source_key {a.key}: source not found")
-    return dict(row)
+    return public_source(row)
+
+
+def public_source(row):
+    fields = {"capture_start_utc", "captured_by", "recording_device_json", "utc_uncertainty_ms",
+              "clock_source", "device_boot_id", "recording_sha256"}
+    return {key: row[key] for key in row.keys() if key not in fields}
 
 
 def render(value, indent=""):

@@ -140,7 +140,10 @@ def sqlite_bundle(path, package):
 
 
 def render_text_bundle(package):
-    sections = ["# " + LABEL, package["disclosure"], package["instructions"], "## Principles"]
+    sections = ["# " + LABEL]
+    if package.get("viewer"):
+        sections.append("Viewer: " + package["viewer"])
+    sections.extend([package["disclosure"], package["instructions"], "## Principles"])
     for p in package["principles"]:
         sections.extend([p["summary"], json.dumps(p["evidence"], ensure_ascii=False)])
     sections.append("## Source index")
@@ -172,12 +175,12 @@ def export(db, sid, out, formats, mode, timestamp, *, access=None, include_media
                     display_name=package["display_name"], response_mode=mode,
                     exported_at=timestamp or now(), counts=counts, files={})
     if personal:
-        private_path(out, directory=True)
+        private_path(out, directory=True, create=True)
         manifest.update(viewer=access.viewer_key, schema_version=6)
         package["viewer"] = access.viewer_key
         package["media"] = media_metadata(db, sid)
     out.parent.mkdir(mode=0o700 if personal else 0o777, parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=out.parent) as temp:
+    with tempfile.TemporaryDirectory(dir=out if personal else out.parent) as temp:
         stage = Path(temp) / "package"
         stage.mkdir()
         if "json" in formats:
@@ -201,7 +204,11 @@ def export(db, sid, out, formats, mode, timestamp, *, access=None, include_media
             stage.chmod(0o700)
             for entry in stage.rglob("*"):
                 entry.chmod(0o700 if entry.is_dir() else 0o600)
-        stage.replace(out)
+        if personal:
+            for entry in stage.iterdir():
+                entry.replace(out / entry.name)
+        else:
+            stage.replace(out)
     if personal:
         audit(db, access, "export", sid, [source["source_key"] for source in package["sources"]])
     return manifest

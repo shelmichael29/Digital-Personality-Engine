@@ -129,33 +129,54 @@ def _restore(folder, destination, current_ledger, override, get_access):
         if path.exists():
             raise DPEError("restore requires a private directory with no existing vault artifacts")
         private_path(path, directory=path != ledger)
-    destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    private_path(media, directory=True, create=True)
-    copy(folder / "vault.sqlite", destination)
-    copy(mirror, ledger)
-    if any(rel.startswith("sessions/") for rel in files):
-        private_path(session_root, directory=True, create=True)
-    for rel in files:
-        if rel not in {"vault.sqlite", "ledger.jsonl"}:
-            copy(inside(folder, rel), inside(destination.parent, rel))
-    replayed = []
-    with closing(connect(destination, _cli=True)) as db:
-        db.execute("UPDATE vault SET media_dir=?", (str(media),))
-        with locked(destination.parent):
+    with tempfile.TemporaryDirectory(dir=destination.parent, suffix=".sqlite") as temporary:
+        stage = destination.parent / os.path.basename(temporary)
+        private_path(stage, directory=True)
+        stage_db, stage_media, stage_ledger = stage / destination.name, stage / "media", stage / ledger.name
+        private_path(stage_media, directory=True, create=True)
+        copy(folder / "vault.sqlite", stage_db)
+        copy(mirror, stage_ledger)
+        if any(rel.startswith("sessions/") for rel in files):
+            private_path(stage / "sessions", directory=True, create=True)
+        for rel in files:
+            if rel not in {"vault.sqlite", "ledger.jsonl"}:
+                copy(inside(folder, rel), inside(stage, rel))
+
+        replayed = []
+        with closing(connect(stage_db, _cli=True)) as db:
+            db.execute("UPDATE vault SET media_dir=?", (str(stage_media),))
             for record in current[len(historical):]:
-                append(ledger, record)
-                finish(db, destination, media, ledger, record)
+                append(stage_ledger, record)
+                finish(db, stage_db, stage_media, stage_ledger, record)
                 replayed.append(record["seq"])
             if overridden:
                 from .ledger import plan
 
-                record = plan(db, destination, "restore_without_ledger", None, vault_id, override, access)
+                record = plan(db, stage_db, "restore_without_ledger", None, vault_id, override, access)
                 record.update(state="pending", seq=len(current) + 1,
                               prev_sha256=hash_record(current[-1]) if current else None)
-                append(ledger, record)
-                finish(db, destination, media, ledger, record)
-                print("warning: " + warning, file=sys.stderr)
+                append(stage_ledger, record)
+                finish(db, stage_db, stage_media, stage_ledger, record)
             audit(db, access, "vault restore without current ledger" if overridden else "vault restore", refs=replayed)
             check(db)
-            check_ledger(db, destination)
+            check_ledger(db, stage_db)
+            db.execute("UPDATE vault SET media_dir=?", (str(media),))
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+        published = []
+        try:
+            for staged, final in ((stage_ledger, ledger), (stage_media, media), (stage / "sessions", session_root)):
+                if staged.exists():
+                    staged.rename(final)
+                    published.append(final)
+            os.link(stage_db, destination)
+        except OSError:
+            for final in reversed(published):
+                if final.is_dir():
+                    shutil.rmtree(final)
+                else:
+                    final.unlink()
+            raise
+    if overridden:
+        print("warning: " + warning, file=sys.stderr)
     return {"reapplied": replayed, **({"warning": warning} if overridden else {})}
