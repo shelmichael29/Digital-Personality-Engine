@@ -95,7 +95,6 @@ def build(root):
 
 def build_asr(root):
     """Synthetic ASR inputs and hash-bound outputs, generated without speech files."""
-    import shutil
     for key in ("A0001", "A0002", "A0003", "A0004", "A0005", "A0006"):
         people = [FINCH, WREN] if key != "A0006" else [FINCH, dict(label="LARK", person_key="LARK", role="participant")]
         if key == "A0002":
@@ -105,8 +104,12 @@ def build_asr(root):
         manifest["transcript"] = None
         if key in {"A0002", "A0003", "A0004", "A0005"}:
             manifest["package_version"] = 2
-            shutil.copyfile(folder / "audio/sample.wav", folder / "audio/second.wav")
-            manifest["audio"].append(dict(manifest["audio"][0], path="audio/second.wav", offset_ms=6000))
+            second = folder / "audio/second.wav"
+            with wave.open(str(second), "wb") as wav:
+                wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+                wav.writeframes(b"".join(struct.pack("<h", (i * 23) % 1000) for i in range(32000)))
+            manifest["audio"].append(dict(manifest["audio"][0], path="audio/second.wav", offset_ms=6000,
+                                           sha256=hashlib.sha256(second.read_bytes()).hexdigest()))
         if key == "A0005":
             manifest["audio"][1]["offset_ms"] = 3000
         reference = {"segments": [dict(start_ms=0, end_ms=1000, speaker="FINCH", text="The fictional dial moved.", asset=0),

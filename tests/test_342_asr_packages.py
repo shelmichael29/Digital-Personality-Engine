@@ -22,7 +22,14 @@ def v2_package(root):
     manifest = json.loads((package / "recording.json").read_text())
     first = manifest["audio"][0]
     manifest.update(package_version=2)
-    manifest["audio"].append(dict(first, offset_ms=first["duration_ms"] + 2000))
+    import wave
+    import hashlib
+    second = package / "audio/second.wav"
+    with wave.open(str(second), "wb") as wav:
+        wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\x23\x01" * 32000)
+    manifest["audio"].append(dict(first, path="audio/second.wav", offset_ms=first["duration_ms"] + 2000,
+                                  sha256=hashlib.sha256(second.read_bytes()).hexdigest()))
     manifest["transcript"].update(path="transcript.json", format="dpe_json")
     (package / "recording.json").write_text(json.dumps(manifest))
     transcript = {"segments": [dict(start_ms=0, end_ms=1000, speaker="FINCH", text="The fictional bell rang.", asset=0),
@@ -39,6 +46,14 @@ def test_343_v2_asset_mapping(packages):  # noqa: F811
     with sqlite3.connect(path) as db:
         rows = db.execute("SELECT g.start_ms,a.offset_ms FROM segments g JOIN media_assets a ON a.id=g.media_asset_id ORDER BY g.ordinal").fetchall()
         assert rows == [(0, 0), (transcript["segments"][1]["start_ms"], transcript["segments"][1]["start_ms"] - 100)]
+    import wave
+    with sqlite3.connect(path) as db:
+        ref = db.execute("SELECT id FROM segments ORDER BY ordinal DESC LIMIT 1").fetchone()[0]
+    output = root / "second-clip.wav"
+    invoke("source", "clip", ref, "--out", output, "--pad-ms", 0, "--viewer", "OWNER")
+    with wave.open(str(output), "rb") as clip, wave.open(str(package / "audio/second.wav"), "rb") as original:
+        original.setpos(800)
+        assert clip.readframes(clip.getnframes()) == original.readframes(8000)
     transcript["segments"][1]["asset"] = 0
     (package / "transcript.json").write_text(json.dumps(transcript))
     assert "disagrees" in invoke("recording", "import", package, "--subject", builder.SUBJECT, "--viewer", "OWNER", code=2)
