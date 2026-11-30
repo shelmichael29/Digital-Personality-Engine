@@ -2,15 +2,17 @@ from dpe.db.connection import subject
 from dpe.errors import DPEError
 from dpe.ingest.manifest import normalized_date
 from dpe.intake_policy import tag_slug
-from .guards import EXCHANGE_FROM, SEGMENT_FROM, SUBJECT_SEGMENT, VISIBLE_DOCUMENT, VISIBLE_EXCHANGE, VISIBLE_SOURCE
+from dpe.vault.access import bind_access
+from .guards import EXCHANGE_FROM, SEGMENT_FROM, SUBJECT_SEGMENT, VISIBLE_DOCUMENT, VISIBLE_EXCHANGE, VISIBLE_PRINCIPLE_EVIDENCE, VISIBLE_SEGMENT
 from .query import expression
 
 PROVENANCE = "s.source_key,s.title,s.source_type,s.date_value,s.date_raw,s.coverage,s.rights_status,s.date_basis,COALESCE(s.recording_date,s.date_value) AS effective_date"
 
 
 def search(db, query, sid, kind="all", limit=8, match="any", speaker="subject", statuses=(),
-           exclude_inference=False, tags=(), from_date=None, to_date=None, source_types=()):
-    subject(db, sid)
+           exclude_inference=False, tags=(), from_date=None, to_date=None, source_types=(), *, access=None, external=False):
+    if subject(db, sid).get("subject_kind") == "personal":
+        bind_access(db, access, external=external)
     if not 1 <= limit <= 50:
         raise DPEError("search.limit: expected 1 to 50")
     term = expression(query, match)
@@ -31,7 +33,9 @@ def search(db, query, sid, kind="all", limit=8, match="any", speaker="subject", 
                           JOIN principles p ON p.id=principles_fts.rowid
                           WHERE principles_fts MATCH ? AND p.subject_id=?
                           AND NOT EXISTS (SELECT 1 FROM principle_evidence e
-                          JOIN sources s ON s.id=e.source_id WHERE e.principle_id=p.id AND NOT ({VISIBLE_SOURCE}))
+                          JOIN sources s ON s.id=e.source_id LEFT JOIN segments g ON g.id=e.segment_id
+                          LEFT JOIN documents d ON d.id=g.document_id LEFT JOIN speakers v ON v.id=g.speaker_id
+                          WHERE e.principle_id=p.id AND NOT ({VISIBLE_PRINCIPLE_EVIDENCE}))
                           """ + filters + " ORDER BY score,p.id LIMIT ?", (term, sid, *statuses, *params, limit))
         out["principles"] = []
         for row in rows:
@@ -55,7 +59,7 @@ def search(db, query, sid, kind="all", limit=8, match="any", speaker="subject", 
             snippet(segments_fts,0,'','','…',24) AS snippet,bm25(segments_fts) AS score
             FROM segments_fts JOIN segments g ON g.id=segments_fts.rowid {SEGMENT_FROM}
             WHERE segments_fts MATCH ? AND s.subject_id=? AND {VISIBLE_DOCUMENT}
-            AND g.duplicate_of IS NULL {guard} {clauses}
+            AND g.duplicate_of IS NULL AND {VISIBLE_SEGMENT} {guard} {clauses}
             ORDER BY score,g.id LIMIT ?""", (term,sid,*params,limit))
         out["segments"] = []
         for row in rows:

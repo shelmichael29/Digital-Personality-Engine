@@ -52,6 +52,16 @@ def normalized_date(value):
     return ["year", "month", "day"][value.count("-")]
 
 
+def contained_path(directory, value, field):
+    name = string(value, field)
+    path = Path(name)
+    win = PureWindowsPath(name)
+    if path.is_absolute() or win.drive or win.root or ".." in win.parts or not (
+            directory / path).resolve().is_relative_to(directory.resolve()):
+        raise DPEError(f"{field}: must stay inside manifest directory")
+    return directory / path
+
+
 def validate(raw, path, *, rights=None, assess_rights=True):
     m = json_data(raw, path.name)
     keys(m, "manifest", "manifest_version subject_id source files", "speakers is_holdout")
@@ -96,12 +106,10 @@ def validate(raw, path, *, rights=None, assess_rights=True):
         enum(speaker["role"], Role, label+".role")
     for f in m["files"]:
         keys(f, "files", "path format transcript_method", "language")
-        name = string(f["path"], "files.path")
-        p = Path(name)
-        win = PureWindowsPath(name)
-        if p.is_absolute() or win.drive or win.root or ".." in win.parts or not (
-                path.parent / p).resolve().is_relative_to(path.parent.resolve()):
-            raise DPEError("files.path: must stay inside manifest directory")
+        contained_path(path.parent, f["path"], "files.path")
+        if f["format"] in ("webvtt", "srt"):
+            f["caption_format"] = f["format"]
+            f["format"] = "transcript"
         enum(f["format"], Media, "files.format")
         enum(f["transcript_method"], Method, "files.transcript_method")
         if f["format"] != "transcript" and s["source_type"] in (

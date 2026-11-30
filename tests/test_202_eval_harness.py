@@ -470,4 +470,4 @@ def test_224_subject_agnostic_regression():
                              "src/dpe/eval"], cwd=root, capture_output=True)
     assert result.returncode == 1, result.stdout
     migrations = root / "src/dpe/db/migrations"
-    assert sorted(p.name for p in migrations.glob("*.sql"))[-1] == "0005_subject_settings.sql"
+    assert sorted(int(p.name.split("_", 1)[0]) for p in migrations.glob("*.sql")) == list(range(1, 7))

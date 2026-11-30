@@ -1,3 +1,4 @@
+from dpe.recording.readers import caption_segments
 import json
 from dpe.warnings import warn
 from pathlib import Path
@@ -121,8 +122,15 @@ def local_import(db, path, dry=False, update=False, limit=1200, *, rights=None, 
                              import_run_id=run, minhash=fingerprint, minhash3=three, shingles3=count, raw_sha256=raw_sha)
                 count_document(db,m["subject_id"],three)
                 counts["documents"] += 1
-                for ordinal, span in enumerate(spans(text, file, labels, limit, p.name, unlabeled=basis == 'unlabeled'), 1):
-                    body = text[span.start:span.end]
+                segment_text = text
+                if file.get("caption_format"):
+                    segment_text, segments = caption_segments(text, file["caption_format"], labels,
+                                                              file["transcript_method"], limit,
+                                                              unlabeled=basis == "unlabeled")
+                else:
+                    segments = spans(text, file, labels, limit, p.name, unlabeled=basis == "unlabeled")
+                for ordinal, span in enumerate(segments, 1):
+                    body = segment_text[span.start:span.end]
                     h = digest(" ".join(body.lower().split()))
                     speaker_class = None if span.label is None else m["speakers"][span.label]["role"] == "subject"
                     dup = db.execute("""SELECT g.id FROM segments g JOIN sources s ON s.id=g.source_id

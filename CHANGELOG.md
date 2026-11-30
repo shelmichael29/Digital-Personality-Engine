@@ -1,3 +1,7 @@
+# 0.5.0
+
+Adds isolated family vaults, append-only consent, private recording imports, speaker quarantine, viewer-gated retrieval and WAV clips. Schema 6 adds auditable local access, private session handling, and repairable deletion with a hash-chained restore ledger. Public vaults gain WebVTT and SRT imports.
+
 # 0.4.0
 
 Completes the evaluation harness partly merged in PR #4. Adds reproducible three-system runs, private holdout and exposure tracking, blind reviewer scoring, optional judge pre-scores, and private and shareable reports. The database schema stays at 5.

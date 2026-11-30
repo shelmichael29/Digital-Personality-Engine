@@ -1,10 +1,12 @@
 """Offline and HTTP generation adapters for the grounded runtime."""
 
+import ipaddress
 import json
 import os
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from dpe.errors import DPEError
@@ -15,9 +17,24 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def provider_external(name):
+    if name == "mock":
+        return False
+    if name != "openai_compatible":
+        return True
+    host = urlparse(os.getenv("DPE_API_BASE") or "https://api.openai.com/v1").hostname
+    if host == "localhost":
+        return False
+    try:
+        return not ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return True
+
+
 class ExternalProvider:
     def __init__(self, name, model=None):
         self.name = name
+        self.external = provider_external(name)
         self.model = model or os.getenv("DPE_MODEL")
         if not self.model:
             raise DPEError("DPE_MODEL is required")
@@ -78,6 +95,7 @@ class ExternalProvider:
 
 class MockProvider:
     name = model = "mock"
+    external = False
     plain_text = False
 
     def __init__(self):

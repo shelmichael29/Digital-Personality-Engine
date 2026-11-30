@@ -16,18 +16,25 @@ def test_91_upgrade(tmp_path, monkeypatch):
             patch.setattr(migration, "SCRIPTS", migration.SCRIPTS[:4])
             migration.migrate(db)
         db.execute("INSERT INTO subjects(id,slug,display_name) VALUES ('T','t','Synthetic')")
-        before = tuple(db.execute("SELECT * FROM subjects").fetchone())
+        original_subjects = "SELECT id, display_name, slug, description, created_at FROM subjects ORDER BY id"
+        before = [tuple(row) for row in db.execute(original_subjects)]
+        # Reproduce the released-version-5 preview repair before upgrading to schema 6.
+        with monkeypatch.context() as patch:
+            patch.setattr(migration, "SCRIPTS", migration.SCRIPTS[:5])
+            migration.migrate(db)
+            assert db.execute("SELECT response_mode FROM subject_settings").fetchone()[0] == "third_person"
+            db.execute("ALTER TABLE subject_settings DROP COLUMN query_expansions_json")
+            db.execute("ALTER TABLE evaluation_cases DROP COLUMN expected_class")
+            migration.migrate(db)
+            assert db.execute("SELECT query_expansions_json FROM subject_settings").fetchone()[0] == "{}"
+            assert not db.execute("SELECT expected_class FROM evaluation_cases").fetchall()
         migration.migrate(db)
-        assert tuple(db.execute("SELECT * FROM subjects").fetchone()) == before
+        assert [tuple(row) for row in db.execute(original_subjects)] == before
+        assert [row[0] for row in db.execute("SELECT subject_kind FROM subjects")] == ["public_figure"] * len(before)
         assert db.execute("SELECT response_mode FROM subject_settings").fetchone()[0] == "third_person"
         migration.migrate(db)
-        assert db.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 5
-        db.execute("ALTER TABLE subject_settings DROP COLUMN query_expansions_json")
-        db.execute("ALTER TABLE evaluation_cases DROP COLUMN expected_class")
-        migration.migrate(db)
-        assert db.execute("SELECT query_expansions_json FROM subject_settings").fetchone()[0] == "{}"
-        assert not db.execute("SELECT expected_class FROM evaluation_cases").fetchall()
-        db.execute("PRAGMA user_version=6")
+        assert db.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 6
+        db.execute("PRAGMA user_version=7")
         with pytest.raises(DPEError, match="newer"):
             migration.migrate(db)
     finally:

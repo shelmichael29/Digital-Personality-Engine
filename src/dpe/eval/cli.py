@@ -1,6 +1,9 @@
 from contextlib import ExitStack
 
 from dpe.models import ResponseMode
+from dpe.errors import DPEError
+from dpe.vault.access import audit, bind_access, transfer_required
+from dpe.runtime.providers import provider_external
 
 from .audit import merge_flags
 from .blind import import_scores, sheets
@@ -78,23 +81,60 @@ def exit_status(args, result):
     return 0
 
 
-def dispatch_eval(db, args):
+def require_run_access(db, access, manifest, run):
+    if not manifest.get("viewer_key"):
+        return
+    if db is None or access is None or access.viewer_key != manifest["viewer_key"]:
+        raise DPEError("viewer required for personal subject")
+    root = eval_root(run.parents[2], family_db=db)
+    if run.parent != inside(root, identifier(manifest["subject_id"]), "runs"):
+        raise DPEError("personal evaluation must stay inside the vault")
+    instance = db.execute("SELECT vault_instance FROM vault").fetchone()[0]
+    if not instance or instance != manifest.get("vault_instance"):
+        raise DPEError("personal evaluation belongs to another vault")
+
+
+def eval_run_paths(args):
+    if getattr(args, "run", None):
+        return [args.run]
+    if args.eval_action == "compare":
+        return [args.run_a, args.run_b]
+    return []
+
+
+def dispatch_eval(db, args, *, access=None):
     action = args.eval_action
     if action == "run":
-        return run_eval(db, args)
+        return run_eval(db, args, access=access)
     if action == "compare":
         left, right = run_directory(args.run_a), run_directory(args.run_b)
+        for run in (left, right):
+            manifest = read_json(inside(run, "manifest.json"))
+            require_run_access(db, access, manifest, run)
+            if manifest.get("viewer_key"):
+                audit(db, access, "eval compare", manifest["subject_id"], [run.name])
         with ExitStack() as stack:
             for subject_dir in sorted({left.parents[1], right.parents[1]}):
                 stack.enter_context(locked(subject_dir))
             return compare(left, right)
     if action in {"verify", "sheets", "scores", "judge", "report"}:
         run = run_directory(args.run)
+        manifest = read_json(inside(run, "manifest.json"))
+        require_run_access(db, access, manifest, run)
+        if manifest.get("viewer_key"):
+            external = action == "judge" and provider_external(args.provider)
+            bind_access(db, access, external=external)
+            transfer_required(db, manifest["subject_id"], external)
+            if external and (not manifest.get("external") or manifest["split"] != "seed"):
+                raise DPEError("external judging requires a transfer-consented seeded run")
+            if action != "verify" and "mismatch" in verify(db, run, access=access).values():
+                raise DPEError("personal eval permissions or inputs changed; start a new run")
+            audit(db, access, "eval " + action, manifest["subject_id"], [run.name], external=external)
         if action == "judge":
             return judge(run, args.provider, args.model, args.judge_sees_reference)
         with locked(run.parents[1]):
             if action == "verify":
-                return verify(db, run)
+                return verify(db, run, access=access)
             if action == "sheets":
                 seed = args.seed
                 if seed is None:
@@ -105,10 +145,18 @@ def dispatch_eval(db, args):
                 merge_flags(run)
                 return result
             return report(run)
-    root = eval_root(args.eval_dir)
+    root = eval_root(args.eval_dir, family_db=db if access else None)
     if action == "holdout":
+        if access:
+            if access.role != "owner":
+                raise DPEError("owner required for personal holdout handling")
+            audit(db, access, "eval holdout " + args.operation, args.subject, [args.set])
         with locked(inside(root, identifier(args.subject))):
             return build(db, root, args) if args.operation == "build" else curate(root, args)
+    if access:
+        if args.operation == "show" and args.set != "smoke" and access.role != "owner":
+            raise DPEError("owner required for personal holdout handling")
+        audit(db, access, "eval set " + args.operation, args.subject, [args.set] if args.operation == "show" else [])
     return show_sets(db, root, args)
 
 

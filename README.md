@@ -93,3 +93,18 @@ dpe eval report --run "$RUN"
 ```
 
 Use `report_shareable.md` for review. Keep the run directory and private report local. The generation provider receives the holdout questions and any context notes. Keep final holdouts for M8.
+
+## Family vaults
+
+M5 adds private family vaults alongside public vaults. Run the fictional recording walkthrough before importing any material. The walkthrough uses the local mock and generates a speech-free WAV fixture.
+
+```sh
+pip install -e ".[dev]" && ruff check . && pytest -q && pytest -q -m slow
+dpe db migrate
+dpe seed import subjects/JP-001/seed/v0.1.0
+dpe smoke --subject JP-001 --mode first_person
+python tests/fixtures/family/walkthrough.py --root build/m5-family-demo
+dpe db check
+```
+
+The family CLI uses a trusted local viewer declaration. Restrict OS access to the vault and enable disk encryption. Keep real family recordings outside milestone testing. [Vaults](docs/vaults.md) · [Consent](docs/consent.md) · [Recording packages](docs/recordings.md)

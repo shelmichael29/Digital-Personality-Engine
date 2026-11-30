@@ -1,0 +1,68 @@
+# Recording packages
+
+A package directory contains `recording.json`, one transcript file, and at most one audio file under `audio/`. Make paths relative to the package directory. The manifest requires the keys shown below with the exceptions described after the example. Replace the example SHA-256 with the audio file's actual hash.
+
+```json
+{
+  "package_version": 1,
+  "recording_key": "R0001",
+  "subject_id": "FAM-T001",
+  "captured_by": "wearable",
+  "device": {"model": "Fixture device", "app": "Fixture app", "boot_id": "fixture-boot"},
+  "capture_start_utc": "2025-02-03T12:00:00Z",
+  "utc_uncertainty_ms": 100,
+  "clock_source": "device_rtc_synced",
+  "language": "en",
+  "audio": [
+    {
+      "path": "audio/sample.wav",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "format": "wav_pcm16",
+      "sample_rate": 8000,
+      "channels": 1,
+      "offset_ms": 0,
+      "duration_ms": 4000,
+      "regions": [
+        {"start_ms": 0, "end_ms": 4000, "boot_id": null, "mono_start_sample": 12000, "mono_clock_hz": 8000}
+      ]
+    }
+  ],
+  "transcript": {"path": "transcript.txt", "format": "bracket", "method": "human"},
+  "participants": [{"label": "FINCH", "person_key": "FINCH", "role": "subject"}],
+  "audience": {"groups": ["family"], "viewers": []},
+  "notes": "Fictional recording fixture"
+}
+```
+
+Package keys are closed. `notes` is optional. `recording_key` is unique within a subject and follows `[A-Z][A-Z0-9-]{2,47}`. Capture origin is `phone`, `wearable`, or `other`. Clock source is `phone_network`, `device_rtc_synced`, `device_rtc_unsynced`, `manual`, or `unknown`. Capture time can be null. A UTC capture time requires nonnegative uncertainty in milliseconds. Device and region boot IDs and monotonic sample positions can be null. A region with a sample position needs a clock rate and a boot ID, defaulting to the device boot ID.
+
+Audio entries accept PCM16 WAV, M4A, MP3, FLAC, Ogg, and Opus. WAV validation checks sample rate, channels, bit depth, and duration within 50 ms. WAV is playable through the CLI. Other formats preserve hashes and media offsets. The example contains the single supported audio entry. Use an empty audio list for transcript-only packages. A transcript may include its SHA-256. If the method is `asr`, provide `engine` with `name` and `version`. Other methods are `human`, `publisher`, and `unknown`. Keep consent evidence in separate files and register a grant with `dpe consent grant --evidence`.
+
+Participants use uppercase labels. Roles are `subject`, `interviewer`, `participant`, and `unknown`. The subject participant must link to the subject's designated person. Unknown labels have the form `UNKNOWN_1` and a null key. A blank audience is owner-only. Add audience using explicit viewer keys or groups with `dpe recording audience KEY --subject ID --viewer OWNER --groups family --viewers GUEST`.
+
+## Transcripts, quarantine, and timing
+
+- `bracket` uses lines such as `[00:00:00] FINCH: The fictional model compass rotated.` A bracket turn ends at the next timestamp. The final timed turn ends at the audio duration.
+- `webvtt` accepts voice tags or a leading label. Consecutive cues by the same speaker merge. NOTE and STYLE blocks are skipped and cue settings are ignored.
+- `srt` accepts a leading label and carries the previous cue's speaker forward when the label is omitted. Consecutive cues by the same speaker merge.
+- `dpe_json` accepts `{"segments":[{"start_ms":0,"end_ms":1000,"speaker":"FINCH","text":"The fictional dial turned.","confidence":0.91,"words":[{"w":"The","start_ms":0},{"w":"fictional"}]}]}`. Confidence is the minimum of merged input confidences. Word start and end times are optional.
+
+Every turn in a package with audio needs timing. Stored segment offsets add the audio asset offset to transcript timings. Regions must be nonoverlapping and inside the file. Regions within a boot must have increasing sample positions and a sample gap consistent with the audio timeline, using a minimum 50 ms tolerance. A new boot can restart sample counts. Device clock data is retained in media provenance, export, and backups.
+
+`?` labels, confidence below the import threshold (default 0.6), crosstalk, overlap, inaudibility, and cross-speaker intersections longer than 250 ms are quarantined. Use `dpe quarantine list --subject ID --viewer VIEWER --show-text` to review authorized segments. Resolve with `--confirm`, `--speaker LABEL`, or `--discard`, recording the reviewer with `--by`. Unresolved and discarded turns are excluded from subject evidence.
+
+## Clips, deletion and restore
+
+Use `dpe ask --json` with a viewer to get a segment ref and media offsets. Use `dpe source clip REF --viewer VIEWER --out FILE.wav --pad-ms 500`. The pad clamps to the file. Non-WAV media returns a stored filename and offsets. Use `--include-media` to copy visible, present media into a personal export. Keep exported files and clips in ignored or private paths.
+
+Deletion and restored backups follow the same ledger. For the steps and recovery procedure, see [Vaults](vaults.md).
+
+## Synthetic family walkthrough
+
+From a clean clone with the development extras installed, run the fixture operator below. It prints each CLI command and its result. It generates a deterministic PCM tone and fictional recordings at run time, creates people and permissions, imports five packages, reviews quarantine, exercises two viewers, writes a clip and an export, and verifies backup replay and interrupted deletion repair.
+
+```sh
+python tests/fixtures/family/walkthrough.py --root build/m5-family-demo
+```
+
+Use a fresh ignored directory for each run. The walkthrough runs offline with `mock` and uses a second database for restore. Its deliberately refused admin command and interrupted deletion are part of the transcript.

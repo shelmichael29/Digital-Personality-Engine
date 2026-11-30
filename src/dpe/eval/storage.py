@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from dpe.errors import DPEError
@@ -22,8 +23,24 @@ def identifier(value):
     return value
 
 
-def eval_root(explicit=None):
+def eval_root(explicit=None, *, family_db=None):
+    if family_db is not None:
+        db_file = family_db.execute("PRAGMA database_list").fetchone()[2]
+        root = Path(db_file).resolve().parent / "eval"
+        overrides = (explicit, os.getenv("DPE_EVAL_DIR"))
+        if root.is_symlink() or any(value and Path(value).resolve() != root for value in overrides):
+            raise DPEError("personal evaluation must stay inside the vault")
+        explicit = root
+
     path = Path(explicit or os.getenv("DPE_EVAL_DIR") or "data/eval").resolve()
+    require_ignored(path, "eval root", directory=True)
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if family_db is not None:
+        path.chmod(0o700)
+    return path
+
+
+def require_ignored(path, label, *, directory=False):
     anchor = next(p for p in (path, *path.parents) if p.is_dir())
     try:
         probe = subprocess.run(["git", "-C", str(anchor), "rev-parse", "--show-toplevel"],
@@ -32,13 +49,11 @@ def eval_root(explicit=None):
             worktree = Path(probe.stdout.strip()).resolve()
             relative = path.relative_to(worktree)
             ignored = subprocess.run(["git", "-C", str(worktree), "check-ignore", "-q",
-                                      "--", relative.as_posix() + "/"], capture_output=True)
+                                      "--", relative.as_posix() + ("/" if directory else "")], capture_output=True)
             if ignored.returncode:
-                raise DPEError("eval root: directory must be git-ignored")
+                raise DPEError(f"{label}: {'directory' if directory else 'file'} must be git-ignored")
     except FileNotFoundError:
-        print("warning: eval root: git unavailable, ignore status unknown", file=sys.stderr)
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return path
+        print(f"warning: {label}: git unavailable, ignore status unknown", file=sys.stderr)
 
 
 def inside(root, *parts):
@@ -113,9 +128,27 @@ def run_directory(path):
     return path
 
 
+_held_locks = ContextVar("dpe_held_locks", default=())
+
+
 @contextmanager
 def locked(directory):
-    """Serialize writers without storing a lock file alongside evaluation artifacts."""
+    """Serialize local operations and let nested calls reuse the same lock."""
+    directory = directory.resolve()
+    held = _held_locks.get()
+    if directory in held:
+        yield
+        return
+    with _file_lock(directory):
+        token = _held_locks.set((*held, directory))
+        try:
+            yield
+        finally:
+            _held_locks.reset(token)
+
+
+@contextmanager
+def _file_lock(directory):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     if os.name == "nt":
         import msvcrt
@@ -133,3 +166,17 @@ def locked(directory):
             yield
         finally:
             os.close(fd)
+
+
+def atomic_bytes(path, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+            stream.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)

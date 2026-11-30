@@ -7,9 +7,11 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from time import perf_counter
 
+from dpe.db.connection import subject
 from dpe.errors import DPEError
 from dpe.models import ResponseMode
-from dpe.runtime.providers import select_provider
+from dpe.runtime.providers import provider_external, select_provider
+from dpe.vault.access import audit, bind_access, transfer_required
 from dpe.runtime.session import Session, redact
 from dpe.runtime.settings import settings
 
@@ -53,6 +55,7 @@ class Generation:
     def __init__(self, provider, temperature, max_tokens, before_call):
         self.provider = provider
         self.name, self.model = provider.name, provider.model
+        self.external = getattr(provider, "external", provider_external(provider.name))
         self.temperature, self.max_tokens = temperature, max_tokens
         self.before_call = before_call
         self.calls = 0
@@ -73,13 +76,13 @@ class Generation:
         return answer
 
 
-def response(db, item, system, manifest, texts, provider, before_call):
+def response(db, item, system, manifest, texts, provider, before_call, access=None):
     question = item["question"]
     if item["context_note"]:
         question = f'Context: {item["context_note"]}\n\n{question}'
     generation = Generation(provider, manifest["temperature"], manifest["max_tokens"], before_call)
     session = Session(db, manifest["subject_id"], manifest["mode"], provider.name, log=False,
-                      persist_instructions=False, provider_instance=generation)
+                      persist_instructions=False, provider_instance=generation, access=access)
     start = perf_counter()
     record = dict(system=system, item_id=item["item_id"], provider=provider.name, model=provider.model,
                   system_prompt_sha256=manifest["system_prompt_sha256"][system], error=None)
@@ -103,9 +106,11 @@ def response(db, item, system, manifest, texts, provider, before_call):
                       latency_ms=round((perf_counter() - start) * 1000, 3)), provider)
 
 
-def verify(db, run):
+def verify(db, run, *, access=None):
     manifest = read_json(inside(run, "manifest.json"))
     sid, mode = manifest["subject_id"], manifest["mode"]
+    if access:
+        bind_access(db, access, external=manifest.get("external", False))
     unavailable = object()
     fields = {}
     fields.update(engine_version=unavailable, schema_version=unavailable, corpus_snapshot_sha256=unavailable)
@@ -122,7 +127,7 @@ def verify(db, run):
     fields.update(prompt_template_sha256=unavailable, system_prompt_sha256=unavailable)
     if mode in tuple(ResponseMode):
         try:
-            fields.update(prompt_hashes(*prompts(db, sid, mode)))
+            fields.update(prompt_hashes(*prompts(db, sid, mode, access=access, external=manifest.get("external", False))))
         except (DPEError, OSError):
             pass
     fields.update(item_ids=unavailable, items_sha256=unavailable)
@@ -165,20 +170,24 @@ def mock_for_system(provider, system):
     return mock
 
 
-def run_eval(db, args):
+def run_eval(db, args, *, access=None):
     origin = None
     if args.from_manifest:
         origin_dir = run_directory(os.path.dirname(args.from_manifest))
         if os.path.basename(args.from_manifest) != "manifest.json":
             raise DPEError("from-manifest: expected manifest.json")
         origin = read_json(inside(origin_dir, "manifest.json"))
-        if not args.force and "mismatch" in verify(db, origin_dir).values():
+        if origin.get("viewer_key"):
+            from .cli import require_run_access
+
+            require_run_access(db, access, origin, origin_dir)
+        if not args.force and "mismatch" in verify(db, origin_dir, access=access).values():
             raise DPEError("from-manifest: inputs differ; run eval verify or pass --force")
         if not args.run_id:
             raise DPEError("from-manifest: --run-id is required")
     sid = identifier(origin["subject_id"] if origin else args.subject or "")
     name = identifier(origin["set"] if origin else args.set or "")
-    root = eval_root(args.eval_dir or (origin_dir.parents[2] if origin else None))
+    root = eval_root(args.eval_dir or (origin_dir.parents[2] if origin else None), family_db=db if access else None)
     mode = origin["mode"] if origin else args.mode or settings(db, sid)["response_mode"]
     systems = origin["systems"] if origin else args.systems.split(",")
     if not systems or len(systems) != len(set(systems)) or set(systems) - set(SYSTEMS):
@@ -198,9 +207,20 @@ def run_eval(db, args):
         if args.limit < 1:
             raise DPEError("limit: expected a positive integer")
         selected = selected[:args.limit]
-    texts, templates = prompts(db, sid, mode)
+    personal = subject(db, sid).get("subject_kind") == "personal"
+    provider_name = origin["provider"] if origin else args.provider or os.getenv("DPE_PROVIDER") or "mock"
+    if personal:
+        transfer_required(db, sid, provider_external(provider_name))
     provider = (select_provider(origin["provider"], model=origin["model"]) if origin
                 else select_provider(args.provider))
+    external = getattr(provider, "external", provider_external(provider.name))
+    if personal:
+        bind_access(db, access, external=external)
+        transfer_required(db, sid, external)
+        if external and header["split"] != "seed":
+            raise DPEError("personal holdout transfer requires attributable questions")
+    bundle_refs = [] if personal and "prompt_only" in systems else None
+    texts, templates = prompts(db, sid, mode, access=access, external=external, bundle_refs=bundle_refs)
     selected = clean(selected, provider)
     temperature = origin["temperature"] if origin else args.temperature
     max_tokens = origin["max_tokens"] if origin else args.max_tokens
@@ -222,15 +242,24 @@ def run_eval(db, args):
         command.extend(["--from-manifest", "[path omitted]"])
     if args.eval_dir:
         command.extend(["--eval-dir", "[path omitted]"])
+    if personal:
+        instance = db.execute("SELECT vault_instance FROM vault").fetchone()[0]
+        manifest.update(viewer_key=access.viewer_key, external=external, vault_instance=instance)
+        audit(db, access, "eval run", sid, manifest["item_ids"], external=external)
+    if bundle_refs is not None:
+        manifest["prompt_only_refs"] = bundle_refs
     manifest = clean(manifest, provider)
     start = utc()
     run_id = identifier(args.run_id or f'{start:%Y%m%dT%H%M%S%fZ}-{name[:60]}-{records_hash([manifest])[:8]}')
+    if personal and db.execute("""SELECT 1 FROM deletion_ledger l, json_each(l.record, '$.eval_runs') r
+                                WHERE r.value=? LIMIT 1""", (f"eval/{sid}/runs/{run_id}",)).fetchone():
+        raise DPEError("run: id reserved by a deletion tombstone")
     run = inside(root, sid, "runs", run_id)
     with locked(inside(root, sid)):
-        return execute(db, args, run, manifest, command, start, selected, items, texts, provider)
+        return execute(db, args, run, manifest, command, start, selected, items, texts, provider, access=access)
 
 
-def execute(db, args, run, manifest, command, start, selected, items, texts, provider):
+def execute(db, args, run, manifest, command, start, selected, items, texts, provider, *, access=None):
     from .audit import write_audit
 
     manifest_file = inside(run, "manifest.json")
@@ -289,11 +318,11 @@ def execute(db, args, run, manifest, command, start, selected, items, texts, pro
                 sent.add(item_id)
 
         pair_provider = mock_for_system(provider, system) if provider.name == "mock" else provider
-        records[item_id, system] = response(db, item, system, manifest, texts, pair_provider, before_call)
+        records[item_id, system] = response(db, item, system, manifest, texts, pair_provider, before_call, access=access)
         write_records(responses_file, ordered())
     rows = ordered()
     write_records(responses_file, rows)
-    write_audit(db, run, manifest, rows)
+    write_audit(db, run, manifest, rows, access=access)
     manifest["ended_at"] = utc().isoformat()
     write_json(manifest_file, manifest)
     return dict(run=str(run), run_id=run.name, responses=len(rows),

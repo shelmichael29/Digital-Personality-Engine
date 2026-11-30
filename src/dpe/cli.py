@@ -1,3 +1,4 @@
+import os
 import argparse
 import json
 import sqlite3
@@ -12,10 +13,16 @@ from dpe.intake import intake
 from dpe.config import db_path
 from dpe.db.connection import connect, insert, subject
 from dpe.db.migrate import VERSION, check, migrate, version
-from dpe.eval.cli import dispatch_eval, exit_status, register_eval, run_only
+from dpe.eval.cli import dispatch_eval, eval_run_paths, exit_status, register_eval, run_only
+from dpe.eval.storage import locked, read_json
 from dpe.errors import DPEError, IntegrityFailure
 from dpe.ingest.importer import local_import
 from dpe.models import ResponseMode, Status
+from dpe.quarantine import execute as quarantine_command
+from dpe.quarantine import register as register_quarantine
+from dpe.recording.clips import clip
+from dpe.recording.commands import register_recording, validate_packages
+from dpe.recording.importer import execute as recording_command
 from dpe.runtime.export import export
 from dpe.runtime.session import Session
 from dpe.runtime.smoke import smoke
@@ -23,6 +30,15 @@ from dpe.intake_policy import transaction
 from dpe.runtime.settings import change, configure, settings
 from dpe.retrieval.search import search
 from dpe.seed.legacy_v01 import seed_import
+
+from dpe.vault.access import AccessContext, audit, bind_access, require_access
+from dpe.vault.backup import restore
+from dpe.vault.ledger import check_ledger, paths, read_ledger
+from dpe.vault.commands import COMMANDS as VAULT_COMMANDS
+from dpe.vault.commands import execute as vault_command
+from dpe.vault.commands import is_admin, register_vault
+from dpe.vault.storage import initialize, private_path
+from dpe.vault.sessions import export_session
 
 
 class Parser(argparse.ArgumentParser):
@@ -33,6 +49,7 @@ class Parser(argparse.ArgumentParser):
 def parser():
     globals_ = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS)
     globals_.add_argument("--db")
+    globals_.add_argument("--viewer")
     for flag in ("--json", "--debug"):
         globals_.add_argument(flag, action="store_true")
     globals_.add_argument("-q", "--quiet", action="store_true")
@@ -54,6 +71,7 @@ def parser():
     add.add_argument("--id", required=True)
     add.add_argument("--name", required=True)
     add.add_argument("--description")
+    add.add_argument("--kind", choices=("public_figure", "personal"), default="public_figure")
     command(subjects,"configure").add_argument("path",type=Path)
     command(subjects,"settings").add_argument("--subject",required=True)
     setter = command(subjects,"set")
@@ -79,6 +97,10 @@ def parser():
         p.add_argument("--subject", required=True)
         if action == "show":
             p.add_argument("key")
+    clip_parser = command(sources, "clip")
+    clip_parser.add_argument("ref", type=int)
+    clip_parser.add_argument("--out", type=Path, required=True)
+    clip_parser.add_argument("--pad-ms", type=int, default=500)
     command(top, "stats").add_argument("--subject", required=True)
     p = command(top, "search")
     p.add_argument("query")
@@ -108,7 +130,14 @@ def parser():
     bundle.add_argument("--formats", default="json,text,sqlite")
     bundle.add_argument("--mode", choices=list(ResponseMode))
     bundle.add_argument("--timestamp")
+    bundle.add_argument("--include-media", action="store_true")
     register_eval(top, sub, command)
+    register_vault(top, sub, command)
+    register_recording(top, sub, command)
+    register_quarantine(top, sub, command)
+    session_export = command(sub(command(top, "session"), "action"), "export")
+    session_export.add_argument("file", type=Path)
+    session_export.add_argument("--subject", required=True)
     register(top,sub,command)
     return root
 
@@ -134,23 +163,80 @@ def stats(db, sid):
     return result
 
 
-def dispatch(db, a):
+def cli_access(db, args, *, bootstrap=False, admin=False):
+    if bootstrap:
+        return AccessContext("OWNER", "owner", "local_trusted")
+    key = getattr(args, "viewer", None)
+    if not key and not admin:
+        key = os.environ.get("DPE_VIEWER")
+    row = db.execute("SELECT role FROM viewers WHERE viewer_key=?", (key,)).fetchone()
+    return AccessContext(key, row["role"], "local_trusted") if row else None
+
+
+def dispatch(db, a, path=None):
+
     cmd = a.command
     if cmd == "db":
         if version(db) > VERSION:
             raise DPEError("database user_version: newer than supported")
-        return migrate(db) if a.action == "migrate" else check(db)
+        if a.action == "migrate":
+            return migrate(db)
+        result = check(db)
+        if db.execute("SELECT vault_kind FROM vault").fetchone()[0] == "family":
+            check_ledger(db, path)
+            missing = db.execute("""SELECT id FROM subjects WHERE subject_kind='personal' AND
+                NOT EXISTS (SELECT 1 FROM persons WHERE subject_id=subjects.id AND is_subject=1)""").fetchone()
+            if missing:
+                raise IntegrityFailure("personal subject requires exactly one subject person")
+        return result
     if version(db) != VERSION:
         raise DPEError(f"database user_version {version(db)}: expected {VERSION}; run dpe db migrate")
+    vault = db.execute("SELECT * FROM vault").fetchone()
+    family = vault["vault_kind"] == "family"
+    if family:
+        _, ledger = paths(db, path)
+        records, complete = read_ledger(ledger)
+        if len(records) != len(complete):
+            print("warning: pending deletion; run dpe vault repair", file=sys.stderr)
+            if cmd != "vault" or a.action not in {"show", "repair"}:
+                raise DPEError("pending deletion; run dpe vault repair")
+    if cmd == "session":
+        if not family:
+            raise DPEError("family vault required")
+        return export_session(db, a.subject, a.file, cli_access(db, a))
+    if cmd == "quarantine" or cmd == "source" and a.action == "clip":
+        if not family:
+            raise DPEError("family vault required")
+        access = cli_access(db, a, admin=cmd == "quarantine" and a.action == "resolve")
+        return quarantine_command(db, a, access) if cmd == "quarantine" else clip(db, a, path, vault, access)
+    if cmd == "recording":
+        if not family:
+            raise DPEError("family vault required")
+        return recording_command(db, a, path, cli_access(db, a, admin=True), vault)
+    if cmd in VAULT_COMMANDS:
+        access = cli_access(db, a, admin=is_admin(a)) if family else None
+        return vault_command(db, a, path, access, family)
+    access = None
+    if family:
+        access = cli_access(db, a, admin=cmd == "subject" and a.action == "add")
+        require_access(db, access, admin=cmd == "subject" and a.action == "add")
+        bind_access(db, access)
+        allowed = (cmd in {"search", "ask", "chat", "smoke", "export", "eval"}
+                   or cmd == "subject" and a.action in {"add", "show", "list"}
+                   or cmd in {"evidence", "exchange"} and a.action in {"show", "list"})
+        if not allowed:
+            raise DPEError("command is not enabled for family vaults")
+        if cmd == "subject":
+            audit(db, access, "subject " + a.action, getattr(a, "id", None))
     if cmd == "eval":
-        return dispatch_eval(db, a)
+        return dispatch_eval(db, a, access=access)
     if cmd == "export":
-        return export(db, a.subject, a.out, a.formats.split(","), a.mode, a.timestamp)
+        return export(db, a.subject, a.out, a.formats.split(","), a.mode, a.timestamp, access=access, include_media=a.include_media)
     if cmd == "smoke":
-        return smoke(db, a.subject, a.mode, a.provider)
+        return smoke(db, a.subject, a.mode, a.provider, access=access)
     if cmd in ("ask", "chat"):
         session = Session(db, a.subject, a.mode, a.provider, getattr(a, "session", None),
-                          log=not a.no_log)
+                          log=not a.no_log, access=access)
         if cmd == "ask":
             return session.turn(a.question, disclose=True)
         print(session.disclosure, flush=True)
@@ -178,30 +264,46 @@ def dispatch(db, a):
             with transaction(db):
                 return configure(db,json.loads(a.path.read_text(encoding="utf8")))
         if a.action == "list":
-            return [dict(r) for r in db.execute("SELECT * FROM subjects ORDER BY id")]
+            return [subject(db, row[0]) for row in db.execute("SELECT id FROM subjects ORDER BY id")]
         if a.action == "add":
             if not a.id.strip() or not a.name.strip():
                 raise DPEError("subject id/name: empty value")
-            insert(db, "subjects", id=a.id, slug=a.id.lower(), display_name=a.name, description=a.description)
+            insert(db, "subjects", id=a.id, slug=a.id.lower(), display_name=a.name, description=a.description, subject_kind=a.kind)
         return subject(db, a.id)
     if cmd == "seed":
         return seed_import(db, a.path, a.subject_name)
     if cmd == "import":
         return local_import(db, a.path, a.dry_run, a.update_source, a.max_chars)
     if cmd in ("duplicates","intake","holdout","rights","tag","exchange","principle","evidence"):
-        return corpus_command(db,a)
+        value = corpus_command(db,a)
+        if family:
+            returned = value if isinstance(value, list) else [value]
+            audit(db, access, cmd + " " + a.action, getattr(a, "subject", None),
+                  [r.get("segment_id", r.get("id")) for r in returned if isinstance(r, dict)])
+        return value
     subject(db, a.subject)
     if cmd == "stats":
         return stats(db, a.subject)
     if cmd == "search":
-        return search(db, a.query, a.subject, a.kind, a.limit, a.match, a.speaker, a.status, a.exclude_inference,
-                      a.tag,a.from_date,a.to_date,a.source_type)
+        found = search(db, a.query, a.subject, a.kind, a.limit, a.match, a.speaker, a.status, a.exclude_inference,
+                      a.tag,a.from_date,a.to_date,a.source_type, access=access)
+        if family:
+            refs = [item.get("segment_id", item.get("id")) for rows in found.values() for item in rows]
+            audit(db, access, "search", a.subject, refs)
+        return found
     if a.action == "list":
-        return [dict(r) for r in db.execute("SELECT * FROM sources WHERE subject_id=? ORDER BY source_key", (a.subject,))]
+        return [public_source(r) for r in db.execute("SELECT * FROM sources WHERE subject_id=? ORDER BY source_key",
+                                                     (a.subject,))]
     row = db.execute("SELECT * FROM sources WHERE subject_id=? AND source_key=?", (a.subject, a.key)).fetchone()
     if not row:
         raise DPEError(f"source_key {a.key}: source not found")
-    return dict(row)
+    return public_source(row)
+
+
+def public_source(row):
+    fields = {"capture_start_utc", "captured_by", "recording_device_json", "utc_uncertainty_ms",
+              "clock_source", "device_boot_id", "recording_sha256"}
+    return {key: row[key] for key in row.keys() if key not in fields}
 
 
 def render(value, indent=""):
@@ -224,7 +326,16 @@ def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     try:
         a = parser().parse_args(args)
-        if a.command == "eval" and run_only(a):
+        if a.command == "recording" and a.action == "validate":
+            result = validate_packages(a.path)
+            if getattr(a, "json", False):
+                print(json.dumps(result, ensure_ascii=False))
+            else:
+                render(result)
+            return 2 if result["errors"] else 0
+        personal_run = (a.command == "eval" and any(
+            read_json(Path(folder) / "manifest.json").get("viewer_key") for folder in eval_run_paths(a)))
+        if a.command == "eval" and run_only(a) and not personal_run:
             value = dispatch_eval(None, a)
             if not getattr(a, "quiet", False):
                 if getattr(a, "json", False):
@@ -247,16 +358,42 @@ def main(argv=None):
                         continue
                     print(" | ".join(str(issue[k]) for k in ("file","source_key","field","reason")))
             return 0 if value["valid"] else 2
-        if not path.exists() and (a.command != "db" or a.action != "migrate"):
+        if a.command == "vault" and a.action == "restore":
+            value = restore(a.path, path, a.ledger, a.without_current_ledger,
+                            lambda db: cli_access(db, a, admin=True))
+            if getattr(a, "json", False):
+                print(json.dumps(value, ensure_ascii=False))
+            else:
+                render(value)
+            return 0
+        init_vault = a.command == "vault" and a.action == "init"
+        if init_vault:
+            if not a.owner or not a.owner.strip():
+                raise DPEError("family init requires --owner")
+            private_path(path)
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            private_path(path, create=True)
+        if not path.exists() and not init_vault and (a.command != "db" or a.action != "migrate"):
             if a.command == "db" and a.action == "check":
                 raise IntegrityFailure(f"{path.name}: missing database")
             raise DPEError(f"{path.name}: missing database; run dpe db migrate")
         path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(connect(path)) as db:
-            if a.command == "eval":
+        with closing(connect(path, _cli=True)) as db:
+            if init_vault:
+                migrate(db)
+                initialize(db, path, a.id, a.owner, cli_access(db, a, bootstrap=True), a.media_dir)
+                a.action = "show"
+                a.viewer = "OWNER"
+            if a.command == "eval" and not db.execute(
+                    "SELECT 1 FROM vault WHERE vault_kind='family'").fetchone():
                 db.execute("PRAGMA query_only=ON")
                 db.execute("BEGIN")
-            value = dispatch(db, a)
+            if a.command != "chat" and version(db) == VERSION and db.execute(
+                    "SELECT 1 FROM vault WHERE vault_kind='family'").fetchone():
+                with locked(path.resolve().parent):
+                    value = dispatch(db, a, path.resolve())
+            else:
+                value = dispatch(db, a, path)
         if not getattr(a, "quiet", False):
             if getattr(a, "json", False):
                 print(json.dumps(value, ensure_ascii=False))
@@ -266,6 +403,8 @@ def main(argv=None):
                 print(value["answer"])
             else:
                 render(value)
+        if a.command == "recording" and value.get("errors"):
+            return 2
         if a.command == "eval":
             return exit_status(a, value)
         if a.command == "smoke" and value["passed"] != value["total"]:

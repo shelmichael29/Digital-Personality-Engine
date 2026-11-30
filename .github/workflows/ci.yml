@@ -76,3 +76,7 @@ jobs:
           dpe eval run --subject JP-001 --set smoke --eval-dir build/eval --seed 1 --run-id smoke
           dpe eval sheets --run build/eval/JP-001/runs/smoke --reviewers R1,R2
           dpe db check
+
+      - name: Verify M5 synthetic family workflow
+        run: |
+          python tests/fixtures/family/walkthrough.py --root build/m5-family-ci

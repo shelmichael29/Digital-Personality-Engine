@@ -5,7 +5,10 @@ import os
 import re
 from collections import Counter
 
+from dpe.db.connection import subject
 from dpe.models import AUTHORIZED_RIGHTS
+from dpe.recording.clips import media_info
+from dpe.vault.access import bind_access
 from dpe.retrieval.guards import SEGMENT_FROM, SUBJECT_SEGMENT, VISIBLE_DOCUMENT, VISIBLE_SOURCE
 from dpe.retrieval.search import search
 
@@ -14,7 +17,9 @@ STOP = set("a an the this that you your what where when how why do did would sho
            "verbatim question i make as on".split())
 
 
-def corpus_end(db, sid):
+def corpus_end(db, sid, *, access=None, external=False):
+    if subject(db, sid).get("subject_kind") == "personal":
+        bind_access(db, access, external=external)
     segment_date = db.execute(f"""SELECT max(coalesce(s.recording_date,s.date_value))
         FROM segments g {SEGMENT_FROM} WHERE s.subject_id=? AND ({VISIBLE_DOCUMENT})
         AND ({SUBJECT_SEGMENT})""", (sid,)).fetchone()[0]
@@ -26,14 +31,17 @@ def corpus_end(db, sid):
     return max(filter(None, (segment_date, principle_date)), default=None)
 
 
-def build_pack(db, sid, question, segments_only=False):
+def build_pack(db, sid, question, segments_only=False, *, access=None, external=False):
+    personal = subject(db, sid).get("subject_kind") == "personal"
+    if personal:
+        bind_access(db, access, external=external)
     terms = [t for t in re.findall(r"\w+", question.casefold()) if t not in STOP]
     row = db.execute("SELECT query_expansions_json FROM subject_settings WHERE subject_id=?", (sid,)).fetchone()
     expansions = json.loads(row[0]) if row else {}
     terms += [extra for term in terms for extra in expansions.get(term, [])]
     if not terms:
         return []
-    result = search(db, " ".join(terms), sid, kind="segments" if segments_only else "all", limit=50)
+    result = search(db, " ".join(terms), sid, kind="segments" if segments_only else "all", limit=50, access=access, external=external)
     candidates = []
     for row in result.get("principles", []):
         summary = db.execute("SELECT summary FROM principles WHERE id=?", (row["id"],)).fetchone()[0]
@@ -65,6 +73,16 @@ def build_pack(db, sid, question, segments_only=False):
         remaining -= len(item["text"])
         seen.add(unit)
         counts[source] += 1
+        if personal:
+            ref = row["db_id"]
+            if row["kind"] == "exchange":
+                ref = db.execute("SELECT answer_first_segment FROM exchanges WHERE id=?", (ref,)).fetchone()[0]
+            if row["kind"] in {"segment", "exchange"}:
+                provenance = media_info(db, ref)
+                identity = db.execute("SELECT source_id,content_hash FROM segments WHERE id=?", (ref,)).fetchone()
+                item.update(ref=ref, source_id=identity["source_id"], content_sha256=identity["content_hash"])
+                if provenance:
+                    item["media"] = provenance[1]
         pack.append(item)
         if not remaining or len(pack) == 12:
             break

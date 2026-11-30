@@ -7,12 +7,16 @@ from urllib.parse import quote
 from dpe import __version__
 from dpe.db.connection import subject
 from dpe.errors import DPEError
+from dpe.eval.storage import locked
+from dpe.vault.ledger import paths, read_ledger, verify_head
+from dpe.vault import sessions
+from dpe.vault.access import audit, bind_access, transfer_required
 from .checks import check_reply
 from .classify import classify
 from .context import build_pack, corpus_end, external_pack
 from .generate import grounded_reply
 from .instructions import assemble
-from .providers import select_provider
+from .providers import provider_external, select_provider
 from .settings import settings
 
 
@@ -45,6 +49,8 @@ def format_sources(info):
         if item.get("principle_key"):
             line += f' — principle {item["principle_key"]} {item["status"]}'
         lines.append(line.rstrip())
+        if item.get("media", {}).get("playable") and item["media"]["state"] == "present":
+            lines.append(f"  dpe source clip {item['ref']} --viewer <viewer> --out clip.wav")
         if item.get("text"):
             lines.extend("  " + part for part in item["text"].splitlines())
     lines.append("Inferred: " + ("yes" if info["inferred"] else "no"))
@@ -55,9 +61,12 @@ def format_sources(info):
 
 class Session:
     def __init__(self, db, sid, mode=None, provider=None, path=None, log=True, *,
-                 persist_instructions=True, provider_instance=None):
+                 persist_instructions=True, provider_instance=None, access=None):
         self.db, self.sid = db, sid
-        self.name = subject(db, sid)["display_name"]
+        identity = subject(db, sid)
+        self.name = identity["display_name"]
+        self.personal = identity.get("subject_kind") == "personal"
+        self.access = access
         self.settings = settings(db, sid)
         self.mode = mode or self.settings["response_mode"]
         self.provider_name = provider or os.getenv("DPE_PROVIDER") or "mock"
@@ -74,7 +83,17 @@ class Session:
         self.path = Path(path) if path else Path("data/sessions") / folder / (stamp + ".jsonl")
         self.log = log
         self.persist_instructions = persist_instructions
-        if path and self.path.exists():
+        if self.personal:
+            bind_access(db, access)
+            external = (getattr(provider_instance, "external", provider_external(self.provider_name))
+                        if provider_instance else provider_external(self.provider_name))
+            transfer_required(db, sid, external)
+            self.records = []
+            if log or path:
+                self.path = sessions.location(db, sid, stamp, path)
+                self.records = sessions.load(self.path, sid, access.viewer_key)
+            self.previous = next((r for r in reversed(self.records) if r["class"] != "sources_request"), None)
+        elif path and self.path.exists():
             for line in self.path.read_text().splitlines():
                 record = json.loads(line)
                 if record.get("subject_id") != sid:
@@ -83,9 +102,26 @@ class Session:
                     self.previous = record
 
     def turn(self, question, disclose=False):
+        if not self.personal:
+            return self._turn(question, disclose)
+        path = Path(self.db.execute("PRAGMA database_list").fetchone()[2]).resolve()
+        with locked(path.parent):
+            _, ledger = paths(self.db, path)
+            verify_head(self.db, *read_ledger(ledger))
+            return self._turn(question, disclose)
+
+    def _turn(self, question, disclose):
         if not question.strip():
             raise DPEError("question: empty")
-        end = self.settings["corpus_end_override"] or corpus_end(self.db, self.sid)
+        external = False
+        if self.personal:
+            external = (getattr(self.provider, "external", provider_external(self.provider_name))
+                        if self.provider else provider_external(self.provider_name))
+            bind_access(self.db, self.access, external=external)
+            transfer_required(self.db, self.sid, external)
+            self.history = sessions.history(self.db, self.records)
+        end = self.settings["corpus_end_override"] or corpus_end(
+            self.db, self.sid, access=self.access, external=external)
         label = classify(question, end, display_name=self.name)
         kind = label.kind
         first = self.mode == "first_person"
@@ -96,13 +132,16 @@ class Session:
                   "provider": None, "model": None, "engine_version": __version__,
                   "instructions_sha256": digest, "inferred": False, "checks": {},
                   "repair_attempted": False, "fallback_used": False, "evidence": []}
+        used = []
         if kind == "identity_check":
             answer = (f"No. I'm an AI simulation built from {self.name}'s documented public work, "
                       f"not {self.name} and not affiliated with them.\n" + self.disclosure)
         elif kind == "sources_request":
             if self.previous:
-                info = {k: self.previous[k] for k in ("evidence", "inferred", "checks")}
-                answer = format_sources(info)
+                previous = sessions.filtered(self.db, self.previous) if self.personal else self.previous
+                info = {k: previous[k] for k in ("evidence", "inferred", "checks")}
+                answer = ("source no longer available to this viewer\n" + sessions.WITHHELD
+                          if previous.get("withheld") else format_sources(info))
                 result.update(info)
             else:
                 answer = "There is no previous answer in this session."
@@ -115,13 +154,15 @@ class Session:
             answer = ("That isn't something documented anywhere I can draw on." if first else
                       "That detail is outside the subject's documented public work.")
         elif kind == "exact_quote_request":
-            items = build_pack(self.db, self.sid, question, segments_only=True)[:3]
+            items = build_pack(self.db, self.sid, question, segments_only=True, access=self.access, external=external)[:3]
+            used = items
             result["evidence"] = [quote_excerpt(i) for i in items]
             lines = [f'“{i["text"]}”{"…" if i["truncated"] else ""} ({i["source_title"]}, {i["locator"]})'
                      for i in result["evidence"] if i["text"]]
             answer = "\n".join(lines) or "No matching verbatim excerpts were found."
         else:
-            pack = build_pack(self.db, self.sid, question)
+            pack = build_pack(self.db, self.sid, question, access=self.access, external=external)
+            used = pack
             if not pack and kind == "documented_view":
                 result["unknown"] = True
                 answer = ("I haven't addressed that in anything this is built from." if first else
@@ -132,7 +173,7 @@ class Session:
                 mock = self.provider.name == "mock"
                 result.update(grounded_reply(self.provider, system, self.history, question, pack,
                               kind, self.mode, end, self.settings["banned_phrases"],
-                              pack if mock else external_pack(pack), display_name=self.name))
+                              pack if mock or self.personal else external_pack(pack), display_name=self.name))
                 result.update(provider=self.provider.name, model=self.provider.model)
                 answer = result["answer"]
         if label.advice_sensitive and kind in {"novel_application", "documented_view"}:
@@ -166,7 +207,18 @@ class Session:
             result = redact(result, secrets)
         if kind != "sources_request":
             self.previous = result
-        if self.log:
+        if self.personal:
+            result["evidence_refs"] = [{key: item[key] for key in
+                                        ("kind", "db_id", "source_id", "content_sha256", "ref") if key in item}
+                                       for item in used or result["evidence"]]
+            refs = [item.get("ref", item["db_id"]) for item in result["evidence_refs"]]
+            audit(self.db, self.access, "sources" if kind == "sources_request" else "ask",
+                  self.sid, refs, external=external)
+            self.records.append(result)
+            if self.log:
+                sessions.append(self.path, dict(subject_id=self.sid, viewer_key=self.access.viewer_key,
+                                                external=external), result)
+        elif self.log:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf8") as stream:
                 stream.write(json.dumps(result, ensure_ascii=False) + "\n")

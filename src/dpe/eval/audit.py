@@ -33,9 +33,9 @@ def merge_flags(run):
     write_records(path, flag_rows(run, auto))
 
 
-def write_audit(db, run, manifest, responses):
+def write_audit(db, run, manifest, responses, *, access=None):
     sid = manifest["subject_id"]
-    session = Session(db, sid, manifest["mode"], log=False)
+    session = Session(db, sid, manifest["mode"], log=False, access=access)
     corpus = [normalize(r[0]) for r in db.execute(f"""SELECT g.text FROM segments g {SEGMENT_FROM}
         WHERE s.subject_id=? AND ({VISIBLE_DOCUMENT}) AND ({SUBJECT_SEGMENT})""", (sid,))]
     findings = []
