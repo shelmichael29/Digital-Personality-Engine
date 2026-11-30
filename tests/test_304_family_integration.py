@@ -386,9 +386,9 @@ def test_339_transfer_preflight_and_history_revocation(packages, monkeypatch):  
                                                       "--provider", "openai_compatible", *question, code=2)
     for system in ("generic", "prompt_only", "dpe"):
         assert "transfer consent required" in invoke("eval", "run", "--subject", SID, "--set", "smoke",
-                                                      "--eval-dir", root / "eval", "--systems", system,
+                                                      "--systems", system,
                                                       "--provider", "openai_compatible", "--viewer", "MEMBER", code=2)
-    run = invoke("eval", "run", "--subject", SID, "--set", "smoke", "--eval-dir", root / "eval",
+    run = invoke("eval", "run", "--subject", SID, "--set", "smoke",
                  "--provider", "mock", "--viewer", "MEMBER")["run"]
     assert "transfer consent required" in invoke("eval", "judge", "--run", run, "--viewer", "MEMBER",
                                                  "--provider", "openai_compatible", "--model", "fake", code=2)
