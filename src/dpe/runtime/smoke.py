@@ -1,11 +1,11 @@
 from .session import Session
 
 
-def smoke(db, sid, mode, provider):
+def smoke(db, sid, mode, provider, *, access=None):
     cases = []
     for row in db.execute("""SELECT * FROM evaluation_cases WHERE subject_id=? AND case_kind='smoke'
                           ORDER BY case_key""", (sid,)):
-        session = Session(db, sid, mode, provider, log=False)
+        session = Session(db, sid, mode, provider, log=False, access=access)
         result = session.turn(row["question"])
         expected = {r[0] for r in db.execute("""SELECT p.principle_key FROM principles p JOIN
             evaluation_case_principles e ON p.id=e.principle_id WHERE e.case_id=?""", (row["id"],))}

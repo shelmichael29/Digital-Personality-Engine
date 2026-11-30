@@ -98,7 +98,7 @@ def test_83_schema_two_upgrade(tmp_path,monkeypatch):
             attribution_confidence,content_hash,word_count) VALUES(1,1,?,?,0,8,'line','not_applicable',?,2)""",
             (n,t,t))
     prior = tuple(db.execute("SELECT * FROM documents").fetchone())
-    assert migrations.migrate(db)["applied"] == [3,4,5]
+    assert migrations.migrate(db)["applied"] == [3,4,5,6]
     row = db.execute("SELECT * FROM documents").fetchone()
     assert tuple(row)[:len(prior)] == prior
     assert (row["minhash3"],row["shingles3"]) == signature3("red dial green clock")
@@ -153,21 +153,29 @@ def test_89_unrelated_anchor_sets():
         assert not holdout_overlap(*signature3(" ".join(words(seed))),*reference)
 
 
-def test_90_backfill_and_search_without_recomputing(batch,db,cli):
+def test_90_backfill_and_search_without_recomputing(tmp_path, cli, monkeypatch):
     import json
+    import shutil
+    from contextlib import closing
+
+    from dpe.ingest import importer
+
+    batch = tmp_path / "batch"
+    shutil.copytree("tests/fixtures/batch", batch)
     text = words(90)
-    local_import(db,material(batch,"C",text))
-    db.execute("DROP TABLE passage_anchor_counts")
-    db.execute("DROP TRIGGER initialize_subject_settings")
-    db.execute("DROP TABLE subject_settings")
-    db.execute("ALTER TABLE evaluation_cases DROP COLUMN expected_class")
-    db.execute("DELETE FROM schema_migrations WHERE version>=4")
-    db.execute("PRAGMA user_version=3")
-    old = json.loads(db.execute("SELECT minhash3 FROM documents").fetchone()[0])
-    db.execute("UPDATE documents SET minhash3=?",(json.dumps(old["sketch"]),))
-    assert migrations.migrate(db)["applied"] == [4,5]
-    assert db.execute("SELECT count(*) FROM passage_anchor_counts").fetchone()[0] > 0
-    private(batch,cli,db,words(900))
-    calls = []
-    db.create_function("dpe_passage_signature",1,lambda value:calls.append(value))
-    assert search(db,text[500],SID)["segments"] and not calls
+    with closing(connect(tmp_path / "test.sqlite")) as db:
+        with monkeypatch.context() as patch:
+            patch.setattr(migrations, "SCRIPTS", migrations.SCRIPTS[:3])
+            migrations.migrate(db)
+            db.execute("INSERT INTO subjects(id,slug,display_name) VALUES(?,?,?)", (SID, SID.lower(), "Synthetic"))
+            # The newer importer needs the schema 4 census. The legacy import did not update it.
+            patch.setattr(importer, "count_document", lambda *args: None)
+            local_import(db, material(batch, "C", text))
+        old = json.loads(db.execute("SELECT minhash3 FROM documents").fetchone()[0])
+        db.execute("UPDATE documents SET minhash3=?", (json.dumps(old["sketch"]),))
+        assert migrations.migrate(db)["applied"] == [4,5,6]
+        assert db.execute("SELECT count(*) FROM passage_anchor_counts").fetchone()[0] > 0
+        private(batch,cli,db,words(900))
+        calls = []
+        db.create_function("dpe_passage_signature",1,lambda value:calls.append(value))
+        assert search(db,text[500],SID)["segments"] and not calls

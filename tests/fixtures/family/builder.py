@@ -1,0 +1,93 @@
+"""Generate fictional packages and deterministic speech-free PCM at test time."""
+
+import hashlib
+import json
+import struct
+import wave
+
+SUBJECT = "FAM-T001"
+STORY = "The luminous moon dial measured the fictional workshop compass near the window."
+SPOUSE_STORY = "The quartz lantern circled the violet observatory in this fictional rehearsal."
+FINCH = {"label": "FINCH", "person_key": "FINCH", "role": "subject"}
+WREN = {"label": "WREN", "person_key": "WREN", "role": "interviewer"}
+UNKNOWN = {"label": "UNKNOWN_1", "person_key": None, "role": "unknown"}
+
+
+def edit(path, change):
+    manifest = path / "recording.json"
+    value = json.loads(manifest.read_text())
+    change(value)
+    manifest.write_text(json.dumps(value))
+
+
+def setup(invoke):
+    for key, options in (("FINCH", ("--is-subject",)), ("WREN", ()), ("LARK", ())):
+        invoke("person", "add", "--subject", SUBJECT, "--key", key, "--name", f"Fixture {key}",
+               "--viewer", "OWNER", *options)
+        if key != "LARK":
+            for scope in ("capture", "retention", "persona_use"):
+                invoke("consent", "grant", "--subject", SUBJECT, "--person", key,
+                       "--scope", scope, "--viewer", "OWNER")
+    for key, role in (("EXECUTOR", "executor"), ("MEMBER", "family"), ("SPOUSE", "family"), ("GUEST", "guest")):
+        invoke("viewer", "add", "--key", key, "--name", f"Fixture {key}", "--role", role, "--viewer", "OWNER")
+    for group in ("family", "spouse"):
+        invoke("group", "add", "--key", group, "--viewer", "OWNER")
+    for group, key in (("family", "MEMBER"), ("family", "SPOUSE"), ("spouse", "SPOUSE")):
+        invoke("group", "join", "--key", group, "--member", key, "--viewer", "OWNER")
+
+
+def package(root, key, kind, content, people, *, audio=True, groups=(), bad_hash=False, frequency=7):
+    folder = root / key
+    folder.mkdir(parents=True)
+    (folder / "transcript.txt").write_text(content)
+    assets = []
+    if audio:
+        audio_dir = folder / "audio"
+        audio_dir.mkdir()
+        path = audio_dir / "sample.wav"
+        with wave.open(str(path), "wb") as wav:
+            wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            wav.writeframes(b"".join(struct.pack("<h", (i * frequency) % 1000) for i in range(32000)))
+        assets.append(dict(path="audio/sample.wav", sha256="0" * 64 if bad_hash else
+                           hashlib.sha256(path.read_bytes()).hexdigest(), format="wav_pcm16",
+                           sample_rate=8000, channels=1, duration_ms=4000, offset_ms=0, regions=[]))
+    record = dict(package_version=1, recording_key=key, subject_id=SUBJECT, captured_by="phone",
+                  device=dict(model="Fixture device", app="Fixture app", boot_id=None),
+                  capture_start_utc="2025-02-03T12:00:00Z", utc_uncertainty_ms=100,
+                  clock_source="phone_network", language="en", audio=assets,
+                  transcript=dict(path="transcript.txt", format=kind, method="human"), participants=people,
+                  audience=dict(groups=list(groups), viewers=[]))
+    (folder / "recording.json").write_text(json.dumps(record))
+    return folder
+
+
+def build(root):
+    package(root, "R0001", "bracket", f"[00:00:00] FINCH: {STORY}", [FINCH])
+    vtt = """WEBVTT
+
+00:00.000 --> 00:00.400
+<v WREN>Where did the fictional workshop keep its stargazer lens?
+
+00:00.450 --> 00:01.000
+<v FINCH>The workshop kept its stargazer lens beside the brass clock.
+
+00:01.100 --> 00:01.450
+<v WREN?>Could the cardboard tower stand on its side?
+
+00:01.600 --> 00:02.600
+<v FINCH>A papier mache compass balanced against the violet panel. [crosstalk]
+
+00:02.100 --> 00:02.700
+<v UNKNOWN_1>The stage crew whispered about the imaginary glass gears.
+"""
+    package(root, "R0002", "webvtt", vtt, [FINCH, WREN, UNKNOWN], groups=["family"], frequency=9)
+    body = {"segments": [dict(start_ms=0, end_ms=1000, speaker="FINCH", text="The cardboard sundial tilted.",
+                              confidence=.5, words=[{"w": "The", "start_ms": 0}, {"w": "cardboard"}])]}
+    package(root, "R0003", "dpe_json", json.dumps(body), [FINCH], frequency=11)
+    package(root, "R0004", "bracket", f"[00:00:00] FINCH: {SPOUSE_STORY}", [FINCH],
+            groups=["spouse"], frequency=13)
+    package(root, "R0005", "bracket", "[00:00:00] LARK: My fictional scene starts at dawn.",
+            [dict(label="LARK", person_key="LARK", role="participant")])
+    package(root, "R0006", "bracket", f"[00:00:00] FINCH: {STORY}", [FINCH], bad_hash=True)
+    package(root, "R0007", "srt", "1\n00:00:00,000 --> 00:00:01,000\nFINCH: The papier mache telescope rose.",
+            [FINCH], audio=False)

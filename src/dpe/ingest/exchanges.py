@@ -1,6 +1,6 @@
 from itertools import groupby
 
-from dpe.db.connection import insert
+from dpe.db.connection import insert, recording_id
 
 
 def exchange_runs(rows):
@@ -17,11 +17,12 @@ def exchange_runs(rows):
         prompt = []
 
 
-def build_exchanges(db, source_id, document_id):
+def build_exchanges(db, source_id, document_id, *, recording=False):
     rows = db.execute("""SELECT g.*,v.is_subject FROM segments g JOIN speakers v ON v.id=g.speaker_id
                          WHERE document_id=? ORDER BY ordinal""", (document_id,))
     for ordinal, prompt, turns in exchange_runs(rows):
-        insert(db, "exchanges", document_id=document_id, source_id=source_id, ordinal=ordinal,
+        identity = {"id": recording_id(db, "exchanges")} if recording else {}
+        insert(db, "exchanges", **identity, document_id=document_id, source_id=source_id, ordinal=ordinal,
                start_ms=prompt[0]["start_ms"], end_ms=turns[-1]["end_ms"],
                prompt_first_segment=prompt[0]["id"], prompt_last_segment=prompt[-1]["id"],
                answer_first_segment=turns[0]["id"], answer_last_segment=turns[-1]["id"],

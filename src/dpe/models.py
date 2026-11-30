@@ -24,6 +24,7 @@ class SourceType(StrEnum):
     PUBLISHER_ANNOUNCEMENT = "publisher_announcement"
     RESEARCH_PAPER = "research_paper"
     BIOGRAPHY = "biography"
+    PERSONAL_RECORDING = "personal_recording"
     OTHER = "other"
 
 
@@ -50,11 +51,12 @@ class Rights(StrEnum):
     PUBLIC_DOMAIN = "public_domain"
     OPEN_LICENSE = "open_license"
     PERSONAL_RESEARCH_COPY = "personal_research_copy"
+    CONSENTED_PERSONAL = "consented_personal"
     METADATA_ONLY = "metadata_only"
     UNKNOWN = "unknown"
 
 
-AUTHORIZED_RIGHTS = frozenset(Rights) - {Rights.UNKNOWN, Rights.METADATA_ONLY}
+AUTHORIZED_RIGHTS = frozenset(Rights) - {Rights.UNKNOWN, Rights.METADATA_ONLY, Rights.CONSENTED_PERSONAL}
 
 
 class Acquisition(StrEnum):
@@ -122,6 +124,7 @@ class CaseKind(StrEnum):
 class RunKind(StrEnum):
     SEED = "seed"
     LOCAL_IMPORT = "local_import"
+    RECORDING = "recording"
 
 
 class RunStatus(StrEnum):
@@ -141,6 +144,7 @@ class Span:
     confidence: str = "not_applicable"
     start_ms: int | None = None
     end_ms: int | None = None
+    asr_confidence: float | None = None
 
 
 class DateBasis(StrEnum):

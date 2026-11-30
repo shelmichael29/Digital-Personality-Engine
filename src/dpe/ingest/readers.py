@@ -8,7 +8,7 @@ from .segment import chunks, paragraphs
 TURN = re.compile(r"^(?:\[(\d{2}):([0-5]\d):([0-5]\d)\]\s+)?([A-Z][A-Z0-9_]{0,31})(\?)?:[ \t]*(.*)$")
 
 
-def transcript(text, speakers, method, limit, name, *, unlabeled=False):
+def bracket_turns(text, speakers, method, name, *, unlabeled=False, end_ms=None):
     turns = []
     offset = 0
     for line_no, line in enumerate(text.split("\n"), 1):
@@ -45,6 +45,8 @@ def transcript(text, speakers, method, limit, name, *, unlabeled=False):
                           label=label, confidence=confidence, start_ms=time))
         if time is not None:
             turns[-1].locator = ":".join(m.groups()[:3])
+    if turns and end_ms is not None:
+        turns[-1].end_ms = end_ms
     for turn in turns:
         if turn.end_ms is not None and turn.start_ms is not None:
             if turn.end_ms < turn.start_ms:
@@ -52,9 +54,18 @@ def transcript(text, speakers, method, limit, name, *, unlabeled=False):
             h, rem = divmod(turn.end_ms//1000, 3600)
             minute, sec = divmod(rem, 60)
             turn.locator += f"–{h:02}:{minute:02}:{sec:02}"
+    return turns
+
+
+def segment_turns(text, turns, limit):
+    for turn in turns:
         for a, b in chunks(text, turn.start, turn.end, limit):
             yield Span(a, b, turn.locator, label=turn.label, confidence=turn.confidence,
-                       start_ms=turn.start_ms, end_ms=turn.end_ms)
+                       start_ms=turn.start_ms, end_ms=turn.end_ms, asr_confidence=turn.asr_confidence)
+
+
+def transcript(text, speakers, method, limit, name, *, unlabeled=False):
+    return segment_turns(text, bracket_turns(text, speakers, method, name, unlabeled=unlabeled), limit)
 
 
 def spans(text, file, speakers, limit, name, *, unlabeled=False):

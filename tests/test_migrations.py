@@ -7,9 +7,9 @@ from dpe.db.migrate import check, migrate
 
 
 def test_01_version_and_noop(db, cli):
-    assert migrate(db) == {"applied": [], "version": 5}
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 5
-    db.execute("PRAGMA user_version=6")
+    assert migrate(db) == {"applied": [], "version": 6}
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 6
+    db.execute("PRAGMA user_version=7")
     assert "newer" in cli("db", "migrate", code=2)
 
 
@@ -80,4 +80,17 @@ def test_38_sql_enum_lists_match_models(db):
         for col, values in re.findall(r"CHECK\(\s*(\w+)\s+IN\s*\(([^)]+)\)", sql, re.I):
             if "'" in values:
                 found[table, col] = set(re.findall(r"'([^']+)'", values))
-    assert found == {key: {entry.value for entry in enum} for key, enum in fields.items()}
+    expected = {key: {entry.value for entry in enum} for key, enum in fields.items()}
+    expected.update({
+        ("vault", "vault_kind"): {"public", "family"},
+        ("subjects", "subject_kind"): {"public_figure", "personal"},
+        ("consent_events", "scope"): {
+            "capture", "retention", "transfer", "identification", "persona_use", "cloning", "posthumous",
+        },
+        ("consent_events", "action"): {"grant", "revoke"},
+        ("consent_events", "method"): {"signed_form", "recorded_verbal", "in_app"},
+        ("viewers", "role"): {"owner", "executor", "family", "guest"},
+        ("media_assets", "state"): {"present", "deleted", "redacted"},
+        ("quarantine", "state"): {"open", "confirmed", "reassigned", "discarded"},
+    })
+    assert found == expected

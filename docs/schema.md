@@ -1,6 +1,9 @@
 # SQLite schema, versions 1 and 2
 
-Milestone 4 adds no migration. The database schema remains at version 5. Evaluation artifacts live under the private evaluation root.
+Milestone 4 adds no migration. The database schema was at version 5 in Milestone 4. Evaluation artifacts live under the private evaluation root.
+
+Milestone 5 adds migration `0006_family_vault.sql`. It creates a public vault for an existing database, labels existing subjects public figures, adds the family access and consent tables, and stores media assets, wearable regions, quarantine, and the deletion chain. It rebuilds sources and import audit runs to extend their existing enum constraints while retaining the previous rows and indexes. The user version is 6.
+
 
 Each CREATE TABLE below specifies every column, type, allowed enum value, default, key and reference. Timestamps are UTC ISO-8601. Document byte_size is the original byte count. sha256 identifies normalized UTF-8 for documents and original bytes for seed assets. Character offsets use a half-open interval. Timestamps within turns use milliseconds. Page bounds are inclusive. Duplicate references point to the first matching segment in the same subject. Natural keys resolve within their subject. Evidence connections require matching subjects. Both external-content FTS indexes maintain rowid alignment through triggers.
 
