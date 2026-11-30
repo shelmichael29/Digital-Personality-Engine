@@ -54,13 +54,14 @@ def format_sources(info):
 
 
 class Session:
-    def __init__(self, db, sid, mode=None, provider=None, path=None, log=True):
+    def __init__(self, db, sid, mode=None, provider=None, path=None, log=True, *,
+                 persist_instructions=True, provider_instance=None):
         self.db, self.sid = db, sid
         self.name = subject(db, sid)["display_name"]
         self.settings = settings(db, sid)
         self.mode = mode or self.settings["response_mode"]
         self.provider_name = provider or os.getenv("DPE_PROVIDER") or "mock"
-        self.provider = None
+        self.provider = provider_instance
         self.history = []
         self.previous = None
         self.disclosure = self.settings["disclosure_text"] or (
@@ -72,6 +73,7 @@ class Session:
         folder = quote(sid, safe="").replace(".", "%2E")
         self.path = Path(path) if path else Path("data/sessions") / folder / (stamp + ".jsonl")
         self.log = log
+        self.persist_instructions = persist_instructions
         if path and self.path.exists():
             for line in self.path.read_text().splitlines():
                 record = json.loads(line)
@@ -88,7 +90,7 @@ class Session:
         kind = label.kind
         first = self.mode == "first_person"
         system, digest = assemble(self.db, self.sid, self.name, self.mode,
-                                  self.settings["banned_phrases"])
+                                  self.settings["banned_phrases"], persist=self.persist_instructions)
         result = {"subject_id": self.sid, "question": question, "class": kind,
                   "mode": self.mode, "disclosure": self.disclosure if disclose else None,
                   "provider": None, "model": None, "engine_version": __version__,

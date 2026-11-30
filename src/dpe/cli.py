@@ -12,7 +12,7 @@ from dpe.intake import intake
 from dpe.config import db_path
 from dpe.db.connection import connect, insert, subject
 from dpe.db.migrate import VERSION, check, migrate, version
-from dpe.eval.cli import dispatch_eval, register_eval
+from dpe.eval.cli import dispatch_eval, exit_status, register_eval, run_only
 from dpe.errors import DPEError, IntegrityFailure
 from dpe.ingest.importer import local_import
 from dpe.models import ResponseMode, Status
@@ -224,6 +224,14 @@ def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     try:
         a = parser().parse_args(args)
+        if a.command == "eval" and run_only(a):
+            value = dispatch_eval(None, a)
+            if not getattr(a, "quiet", False):
+                if getattr(a, "json", False):
+                    print(json.dumps(value, ensure_ascii=False))
+                else:
+                    render(value)
+            return exit_status(a, value)
         path = db_path(getattr(a, "db", None))
         if a.command == "intake" and a.action == "validate":
             if path.exists():
@@ -245,6 +253,9 @@ def main(argv=None):
             raise DPEError(f"{path.name}: missing database; run dpe db migrate")
         path.parent.mkdir(parents=True, exist_ok=True)
         with closing(connect(path)) as db:
+            if a.command == "eval":
+                db.execute("PRAGMA query_only=ON")
+                db.execute("BEGIN")
             value = dispatch(db, a)
         if not getattr(a, "quiet", False):
             if getattr(a, "json", False):
@@ -255,6 +266,8 @@ def main(argv=None):
                 print(value["answer"])
             else:
                 render(value)
+        if a.command == "eval":
+            return exit_status(a, value)
         if a.command == "smoke" and value["passed"] != value["total"]:
             return 2
         return 2 if a.command == 'intake' and value['skipped'] else 0

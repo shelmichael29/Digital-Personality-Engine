@@ -16,9 +16,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class ExternalProvider:
-    def __init__(self, name):
+    def __init__(self, name, model=None):
         self.name = name
-        self.model = os.getenv("DPE_MODEL")
+        self.model = model or os.getenv("DPE_MODEL")
         if not self.model:
             raise DPEError("DPE_MODEL is required")
         if name == "anthropic":
@@ -32,6 +32,7 @@ class ExternalProvider:
             raise DPEError(f"{name}: missing API key")
 
     def generate(self, system, messages, max_tokens, temperature):
+        self.usage = None
         body = dict(model=self.model, messages=messages, max_tokens=max_tokens,
                     temperature=temperature)
         headers = {"Content-Type": "application/json"}
@@ -53,6 +54,7 @@ class ExternalProvider:
                     answer = payload["choices"][0]["message"]["content"]
                 if not isinstance(answer, str) or not answer.strip():
                     raise ValueError
+                self.usage = payload.get("usage")
                 return answer
             except HTTPError as exc:
                 with exc:
@@ -76,6 +78,7 @@ class ExternalProvider:
 
 class MockProvider:
     name = model = "mock"
+    plain_text = False
 
     def __init__(self):
         self.calls = 0
@@ -89,17 +92,23 @@ class MockProvider:
             raise DPEError("MOCK_SCRIPT: invalid script file") from None
 
     def generate(self, system, messages, max_tokens, temperature):
-        """The latest grounded user message carries question and evidence as JSON."""
+        """Use plain questions for eval baselines and JSON for grounded turns."""
         self.calls += 1
-        turn = next(json.loads(m["content"]) for m in reversed(messages)
-                    if m["role"] == "user" and m["content"].startswith('{"question"'))
+        if self.plain_text:
+            question = next(m["content"] for m in reversed(messages) if m["role"] == "user")
+        else:
+            turn = next(json.loads(m["content"]) for m in reversed(messages)
+                        if m["role"] == "user" and m["content"].startswith('{"question"'))
+            question = turn["question"]
         for key, output in self.script.items():
-            if key.casefold() in turn["question"].casefold():
+            if key.casefold() in question.casefold():
                 if isinstance(output, list) and output:
                     index = self.positions.get(key, 0)
                     self.positions[key] = index + 1
                     output = output[min(index, len(output) - 1)]
                 return output if isinstance(output, str) else json.dumps(output)
+        if self.plain_text:
+            return "No scripted answer is available."
         evidence = turn["evidence"][:3]
         answer = " ".join(item["text"] for item in evidence)
         return json.dumps(dict(answer=answer or "There is too little evidence to draw on.",
@@ -107,10 +116,10 @@ class MockProvider:
                                quotes=[], inferred=False))
 
 
-def select_provider(name=None):
+def select_provider(name=None, *, model=None):
     name = name or os.getenv("DPE_PROVIDER") or "mock"
     if name == "mock":
         return MockProvider()
     if name in {"openai_compatible", "anthropic"}:
-        return ExternalProvider(name)
+        return ExternalProvider(name, model)
     raise DPEError(f"provider: unknown provider {name}")

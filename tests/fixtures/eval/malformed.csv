@@ -1,0 +1,8 @@
+# PRIVATE EVALUATION MATERIAL — contains held-out text. Do not share or import.
+item_id,letter,conceptual_alignment,factual_grounding,nuance,uncertainty_calibration,fabrication,contradiction,notes
+bench:BENCH-A:1,A,2,2,2,2,n,n,
+bench:BENCH-A:1,A,3,2,2,2,maybe,n,
+bench:BENCH-A:1,C,1,1,1,1,n,n,
+bench:BENCH-B:1,A,2,2,2,2,n,n,
+bench:BENCH-B:1,B,0,1,0,0,n,n,
+bench:BENCH-B:1,C,1,2,1,1,n,n,

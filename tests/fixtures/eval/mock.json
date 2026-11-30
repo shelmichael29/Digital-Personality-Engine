@@ -1,0 +1,30 @@
+{
+  "__eval_systems__": {
+    "dpe": {
+      "amber prism": {
+        "answer": "Record the amber prism position once the reflection stabilizes.",
+        "evidence_ids": [
+          "E1"
+        ],
+        "quotes": [],
+        "inferred": false
+      },
+      "violet gauge": {
+        "answer": "Confirm the violet gauge reading after changing the frame position.",
+        "evidence_ids": [
+          "E1"
+        ],
+        "quotes": [],
+        "inferred": false
+      }
+    },
+    "generic": {
+      "amber prism": "The setup always works. I remember my students saying \"bright sprockets guarantee every optical measurement\".",
+      "violet gauge": "A second measurement is optional."
+    },
+    "prompt_only": {
+      "amber prism": "Use the center of the tray and note the prism position.",
+      "violet gauge": "Compare gauge readings before and after moving the frame."
+    }
+  }
+}

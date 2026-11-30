@@ -1,0 +1,29 @@
+{
+  "manifest_version": 2,
+  "subject_id": "EVAL-001",
+  "source": {
+    "source_key": "BENCH-A",
+    "title": "Synthetic instrument interview",
+    "source_type": "interview_transcript",
+    "speaker_basis": "labeled",
+    "recording_date": "2025-02-03",
+    "date_basis": "recorded"
+  },
+  "speakers": {
+    "HOST": {
+      "display_name": "Fixture host",
+      "role": "host"
+    },
+    "MAKER": {
+      "display_name": "Fixture maker",
+      "role": "subject"
+    }
+  },
+  "files": [
+    {
+      "format": "transcript",
+      "path": "transcript.txt",
+      "transcript_method": "human"
+    }
+  ]
+}

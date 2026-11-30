@@ -1,0 +1,2 @@
+HOST: Why did the secret hash control routine fail on Tuesday?
+MAKER: The transcript in this folder deliberately differs from its registered hash.

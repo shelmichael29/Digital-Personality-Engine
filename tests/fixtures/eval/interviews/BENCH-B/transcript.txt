@@ -1,0 +1,2 @@
+HOST: Why should we inspect the violet gauge again after moving the frame?
+MAKER: Moving the frame may introduce small pressure differences between the lower plates. We have measured shifts when the floor is uneven but do not assume they will occur every time. A second reading gives the crew a chance to detect a change before recording one stable result in the logbook.

@@ -1,0 +1,19 @@
+{
+  "": {
+    "A": {
+      "factual_grounding": 2,
+      "nuance": 1,
+      "uncertainty_calibration": 1
+    },
+    "B": {
+      "factual_grounding": 2,
+      "nuance": 1,
+      "uncertainty_calibration": 1
+    },
+    "C": {
+      "factual_grounding": 2,
+      "nuance": 1,
+      "uncertainty_calibration": 1
+    }
+  }
+}

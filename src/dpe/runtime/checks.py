@@ -46,6 +46,20 @@ def normalize(text):
     return " ".join(text.translate(str.maketrans("“”‘’", "\"\"''")).split())
 
 
+def quoted_spans(answer):
+    for match in re.finditer(r'"([^"]+)"|(?<!\w)\x27([^\x27]+)\x27(?!\w)', normalize(answer)):
+        span = match.group(1) or match.group(2)
+        if len(span.split()) >= 4:
+            yield span
+
+
+def unsupported_patterns(answer, banned, display_name):
+    """Audit baseline answers with no cited evidence, regardless of response mode."""
+    findings = check_reply(dict(answer=answer, quotes=[], evidence_ids=[]), [],
+                           "novel_application", "first_person", None, banned, display_name)
+    return {key: spans for key, spans in findings.items() if key in {"C3", "C4", "C6", "C7"}}
+
+
 def parse_reply(raw):
     def unique(pairs):
         if len(dict(pairs)) != len(pairs):
@@ -93,9 +107,8 @@ def check_reply(reply, pack, question_class, mode, corpus_end, banned, display_n
             indexed.get(key, {}).get("text", "")
         ):
             fail("C2", quote["text"])
-    for match in re.finditer(r'"([^"]+)"|(?<!\w)\x27([^\x27]+)\x27(?!\w)', answer):
-        span = match.group(1) or match.group(2)
-        if len(span.split()) >= 4 and not any(span in normalize(i["text"]) for i in cited):
+    for span in quoted_spans(answer):
+        if not any(span in normalize(i["text"]) for i in cited):
             fail("C2", span)
     if mode == "first_person":
         for sentence in re.split(r"(?<=[.!?])\s+", answer):

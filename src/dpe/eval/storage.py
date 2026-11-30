@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from dpe.errors import DPEError
@@ -91,3 +92,44 @@ def read_records(path):
             return header, [json.loads(line) for line in stream]
     except (OSError, ValueError, StopIteration, AttributeError):
         raise DPEError("eval file: unreadable or invalid private records") from None
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf8"))
+    except (OSError, ValueError):
+        raise DPEError("eval file: unreadable or invalid JSON") from None
+
+
+def write_json(path, value):
+    atomic_text(path, canonical(value) + "\n")
+
+
+def run_directory(path):
+    path = Path(path).resolve()
+    if len(path.parents) < 3 or path.parent.name != "runs" or not path.is_dir():
+        raise DPEError("run: expected an existing <eval-root>/<subject>/runs/<id> directory")
+    eval_root(path.parents[2])
+    return path
+
+
+@contextmanager
+def locked(directory):
+    """Serialize writers without storing a lock file alongside evaluation artifacts."""
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name == "nt":
+        import msvcrt
+
+        with inside(directory, ".eval.lock").open("a+b") as stream:
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+            yield
+    else:
+        import fcntl
+
+        fd = os.open(directory, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
