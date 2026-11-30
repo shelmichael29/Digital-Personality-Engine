@@ -130,7 +130,7 @@ def verify(db, run):
     except DPEError:
         pass
     fields.update(prompt_template_sha256=unavailable, system_prompt_sha256=unavailable)
-    if mode in ResponseMode:
+    if mode in tuple(ResponseMode):
         try:
             fields.update(prompt_hashes(*prompts(db, sid, mode)))
         except (DPEError, OSError):
@@ -192,7 +192,7 @@ def run_eval(db, args):
     systems = origin["systems"] if origin else args.systems.split(",")
     if not systems or len(systems) != len(set(systems)) or set(systems) - set(SYSTEMS):
         raise DPEError("systems: expected unique names from generic,prompt_only,dpe")
-    if mode not in ResponseMode:
+    if mode not in tuple(ResponseMode):
         raise DPEError("mode: invalid response mode")
     header, items = load_set(db, root, sid, name)
     if header["split"] == "final" and not args.final:
