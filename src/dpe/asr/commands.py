@@ -198,10 +198,13 @@ def _bench(args, adapter, *, db=None, db_path=None, access=None):
     for row in reports:
         w, d = row["wer"], row["der"]
         lines.append(f"| {row['recording_key']} | {w['wer']} | {w['substitutions']}/{w['deletions']}/{w['insertions']} | {w['reference_words']} | {d['der']} | {d['missed_ms']}/{d['false_alarm_ms']}/{d['confusion_ms']} | {d['confusion_rate']} | {row['rtf_total']} | {row['rtf_inference']} |")
+    if "combined" in report:
+        combined = report["combined"]
+        counts = [sum(r["wer"][key] for r in reports) for key in ("substitutions", "deletions", "insertions")]
+        durations = [sum(r["der"][key] for r in reports) for key in ("missed_ms", "false_alarm_ms", "confusion_ms")]
+        lines.append(f"| Combined | {combined['wer']} | {counts[0]}/{counts[1]}/{counts[2]} | {combined['wer_reference_words']} | {combined['der']} | {durations[0]}/{durations[1]}/{durations[2]} | {combined['confusion_rate']} | — | — |")
+    for row in reports:
         lines.append("")
         lines.append(f"Stage timings (ms) for {row['recording_key']}: {row['stages_ms']}")
-        lines.append("")
-    if "combined" in report:
-        lines.append(f"Combined micro-average: {report['combined']}")
     atomic_text(output / "report.md", "\n".join(lines) + "\n")
     return report
