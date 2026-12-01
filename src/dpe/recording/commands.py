@@ -1,5 +1,6 @@
 """Command arguments and package validation for recording operations."""
 
+import os
 from pathlib import Path
 
 from dpe.errors import DPEError
@@ -28,6 +29,7 @@ def register_recording(top, sub, command):
     transcribe.add_argument("--compute-type")
     transcribe.add_argument("--language")
     transcribe.add_argument("--batch-size", type=int, default=8)
+    transcribe.add_argument("--threads", type=int, default=os.cpu_count() or 1)
     assignment = command(recording, "assign-speakers")
     assignment.add_argument("key")
     assignment.add_argument("--subject", required=True)

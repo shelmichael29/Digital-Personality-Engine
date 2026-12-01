@@ -1,5 +1,6 @@
 """Local ASR model checks, public transcription, and quality measurements."""
 
+import os
 from dataclasses import asdict
 from pathlib import Path
 from time import perf_counter
@@ -19,6 +20,7 @@ def options(parser):
     parser.add_argument("--compute-type")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--language", default="en")
+    parser.add_argument("--threads", type=int, default=os.cpu_count() or 1)
 
 
 def register_asr(top, sub, command):
@@ -39,7 +41,7 @@ def register_asr(top, sub, command):
 
 def adapter_for(args):
     options = {} if args.engine == "mock" else {key: getattr(args, key) for key in
-                                                ("model_dir", "device", "asr_model", "compute_type", "batch_size")}
+                                                ("model_dir", "device", "asr_model", "compute_type", "batch_size", "threads")}
     return get_transcriber(args.engine, **options)
 
 
@@ -54,14 +56,18 @@ def public_transcribe(args):
     require_ignored(args.out.resolve(), "ASR output")
     adapter = adapter_for(args)
     started = perf_counter()
-    result = transcribe(adapter, args.audio, language=args.language, min_speakers=None, max_speakers=None)
+    try:
+        result = transcribe(adapter, args.audio, language=args.language, min_speakers=None, max_speakers=None)
+        info = asdict(adapter.describe())
+    finally:
+        adapter.close()
     transcript, _, _ = assemble(result)
     lines = ["WEBVTT", ""]
     for row in transcript["segments"]:
         lines.extend([f'{timestamp(row["start_ms"])} --> {timestamp(row["end_ms"])}',
                       f'<v {row["speaker"]}>{row["text"]}</v>', ""])
     atomic_text(args.out, "\n".join(lines))
-    write_json(args.out.with_name(args.out.name + ".engine.json"), asdict(adapter.describe()))
+    write_json(args.out.with_name(args.out.name + ".engine.json"), info)
     return dict(out=str(args.out), segments=len(result.segments), wall_ms=round((perf_counter() - started) * 1000))
 
 
@@ -74,7 +80,16 @@ def execute(args, *, db=None, db_path=None, access=None):
     return bench(args, db=db, db_path=db_path, access=access)
 
 def bench(args, *, db=None, db_path=None, access=None):
+    adapter = adapter_for(args)
+    try:
+        return _bench(args, adapter, db=db, db_path=db_path, access=access)
+    finally:
+        adapter.close()
+
+
+def _bench(args, adapter, *, db=None, db_path=None, access=None):
     import platform
+    import sys
     from dpe.recording.package import _load_package, load_package, package_directories
     from .metrics import der, wer
     from .registry import preflight
@@ -89,7 +104,6 @@ def bench(args, *, db=None, db_path=None, access=None):
                 (manifest["subject_id"],),
             ).fetchone():
                 raise DPEError("personal recordings must be benchmarked inside their family vault (--db VAULT)")
-    adapter = adapter_for(args)
     output = args.hyp_out.resolve()
     if access:
         allowed = inside(eval_root(family_db=db), "asr")
@@ -101,7 +115,7 @@ def bench(args, *, db=None, db_path=None, access=None):
                           WHERE r.value=? LIMIT 1""", (relative,)).fetchone():
             raise DPEError("ASR bench path reserved by a deletion tombstone")
     require_ignored(output, "ASR bench output", directory=True)
-    reports = []
+    reports, hypotheses = [], {}
     for package, manifest in manifests:
         if access:
             preflight(adapter, db, access, manifest)
@@ -110,11 +124,14 @@ def bench(args, *, db=None, db_path=None, access=None):
             raise DPEError("ASR bench requires a human dpe_json reference")
         reference = read_json(package / manifest["transcript"]["path"])["segments"]
         rows, labels, words = [], [], []
+        stages = dict.fromkeys(("lock_ms", "load_ms", "diarize_ms", "asr_ms", "align_ms", "assign_ms"), 0.0)
         started = perf_counter()
         for index, asset in enumerate(assets):
             result = transcribe(adapter, asset["path"], language=args.language,
                                 min_speakers=None, max_speakers=None, db=db, access=access,
                                 manifest=manifest if access else None)
+            for key in stages:
+                stages[key] += getattr(adapter, "last_timings", {}).get(key, 0)
             shifted, names, _ = assemble(result, offset_ms=asset["offset_ms"], asset=index, first_label=len(labels) + 1)
             rows.extend(shifted["segments"])
             labels.extend(names)
@@ -123,15 +140,71 @@ def bench(args, *, db=None, db_path=None, access=None):
         audio_ms = sum(a["duration_ms"] for a in assets)
         if access:
             audit(db, access, "asr bench", manifest["subject_id"], [manifest["recording_key"]], external=adapter.external)
+        scores = der(reference, [dict(r, speaker=r["speaker"].removesuffix("?")) for r in rows], args.collar_ms)
+        denominator = scores["reference_speaker_ms"]
+        scores["confusion_rate"] = scores["confusion_ms"] / denominator if denominator else None
+        hypotheses[manifest["recording_key"]] = dict(segments=rows, der_mapping=scores["mapping"])
         reports.append(dict(recording_key=manifest["recording_key"], subject_id=manifest["subject_id"],
                             declared_participants=manifest["participants"],
                             wer=wer(" ".join(r["text"] for r in reference), " ".join(r["text"] for r in rows)),
-                            der=der(reference, [dict(r, speaker=r["speaker"].removesuffix("?")) for r in rows], args.collar_ms), rtf=elapsed * 1000 / audio_ms,
+                            der=scores, rtf=elapsed * 1000 / audio_ms, rtf_total=elapsed * 1000 / audio_ms,
+                            rtf_inference=sum(stages[k] for k in ("diarize_ms", "asr_ms", "align_ms", "assign_ms")) / audio_ms,
+                            stages_ms=stages,
                             timing_coverage=(sum(w.start_ms is not None and w.end_ms is not None for w in words) / len(words) if words else None)))
-    report = dict(engine=asdict(adapter.describe()), machine=platform.processor() or platform.machine(),
+    try:
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        peak = peak if sys.platform == "darwin" else peak * 1024
+    except (ImportError, AttributeError):
+        peak = None
+    try:
+        ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (ValueError, OSError, AttributeError):
+        ram = None
+    cpu = platform.processor() or platform.machine()
+    if sys.platform.startswith("linux"):
+        try:
+            with open("/proc/cpuinfo") as stream:
+                cpu = next(line.split(":", 1)[1].strip() for line in stream if line.startswith("model name"))
+        except (OSError, StopIteration):
+            pass
+    elif sys.platform == "darwin":
+        import subprocess
+        try:
+            cpu = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    machine = dict(cpu_model=cpu, logical_cpus=os.cpu_count(), ram_bytes=ram, threads=args.threads, peak_rss_bytes=peak)
+    report = dict(engine=asdict(adapter.describe()), machine=machine,
                   collar_ms=args.collar_ms, overlap_scored=True, recordings=reports)
+    if len(reports) > 1:
+        words = sum(r["wer"]["reference_words"] for r in reports)
+        errors = sum(sum(r["wer"][key] for key in ("substitutions", "deletions", "insertions")) for r in reports)
+        speaker_ms = sum(r["der"]["reference_speaker_ms"] for r in reports)
+        der_errors = sum(sum(r["der"][key] for key in ("missed_ms", "false_alarm_ms", "confusion_ms")) for r in reports)
+        confusion = sum(r["der"]["confusion_ms"] for r in reports)
+        report["combined"] = dict(wer=errors / words if words else None, wer_errors=errors, wer_reference_words=words,
+            der=der_errors / speaker_ms if speaker_ms else None, der_error_ms=der_errors,
+            der_reference_speaker_ms=speaker_ms, confusion_rate=confusion / speaker_ms if speaker_ms else None,
+            method="micro-average")
+    for key, hypothesis in hypotheses.items():
+        from dpe.eval.storage import identifier
+        write_json(output / (identifier(key) + ".hyp.json"), hypothesis)
     write_json(output / "report.json", report)
-    atomic_text(output / "report.md", "# Transcription benchmark\n\n" +
-                "\n".join(f'{r["recording_key"]} WER {r["wer"]["wer"]}, DER {r["der"]["der"]}, RTF {r["rtf"]}' for r in reports) +
-                f"\n\nCollar {args.collar_ms} ms. Overlap scored.\n")
+    lines = ["# Transcription benchmark", "", f"Engine {report['engine']}", f"Machine {machine}",
+             f"Collar {args.collar_ms} ms. Overlap scored.", "",
+             "| Recording | WER | S/D/I | Reference words | DER | Missed/false alarm/confusion ms | Confusion rate | RTF total | RTF inference |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for row in reports:
+        w, d = row["wer"], row["der"]
+        lines.append(f"| {row['recording_key']} | {w['wer']} | {w['substitutions']}/{w['deletions']}/{w['insertions']} | {w['reference_words']} | {d['der']} | {d['missed_ms']}/{d['false_alarm_ms']}/{d['confusion_ms']} | {d['confusion_rate']} | {row['rtf_total']} | {row['rtf_inference']} |")
+    if "combined" in report:
+        combined = report["combined"]
+        counts = [sum(r["wer"][key] for r in reports) for key in ("substitutions", "deletions", "insertions")]
+        durations = [sum(r["der"][key] for r in reports) for key in ("missed_ms", "false_alarm_ms", "confusion_ms")]
+        lines.append(f"| Combined | {combined['wer']} | {counts[0]}/{counts[1]}/{counts[2]} | {combined['wer_reference_words']} | {combined['der']} | {durations[0]}/{durations[1]}/{durations[2]} | {combined['confusion_rate']} | — | — |")
+    for row in reports:
+        lines.append("")
+        lines.append(f"Stage timings (ms) for {row['recording_key']}: {row['stages_ms']}")
+    atomic_text(output / "report.md", "\n".join(lines) + "\n")
     return report

@@ -49,7 +49,7 @@ def test_301_upgrade_public_outputs(tmp_path):
     def outputs(sources):
         smoke = run(sources, "smoke", *PUBLIC, "--mode", "first_person")
         answer = json.loads(run(sources, "ask", *PUBLIC, "--no-log", "What is a documented view?"))
-        assert answer["engine_version"] == ("0.4.0" if sources == legacy / "src" else "0.5.1")
+        assert answer["engine_version"] == ("0.4.0" if sources == legacy / "src" else "0.5.2")
         result = json.loads(run(sources, "eval", "run", *PUBLIC, "--set", "smoke", "--run-id", "compat",
                                 "--seed", 1, "--eval-dir", root, "--provider", "mock"))
         directory = Path(result["run"])
@@ -66,7 +66,7 @@ def test_301_upgrade_public_outputs(tmp_path):
     after = outputs(repo_sources)
     assert after[:-1] == before[:-1]
     assert canonical(comparable(after[-1])).encode() == canonical(comparable(before[-1])).encode()
-    assert (after[-1]["engine_version"], after[-1]["schema_version"]) == ("0.5.1", 7)
+    assert (after[-1]["engine_version"], after[-1]["schema_version"]) == ("0.5.2", 7)
     with connect(database) as db:
         assert tuple(db.execute("SELECT vault_kind,vault_id FROM vault").fetchone()) == ("public", "public")
 

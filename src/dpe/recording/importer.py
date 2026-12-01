@@ -267,8 +267,13 @@ def execute(db, args, path, access, vault):
             return assign(db, path, args, access)
         if args.action == "staging":
             return staging_command(db, path, args, access)
-        return {"packages": [transcribe_package(db, path, args, access, package)
-                             for package in package_directories(args.path)], "errors": []}
+        from dpe.asr.commands import adapter_for
+        adapter = adapter_for(args)
+        try:
+            return {"packages": [transcribe_package(db, path, args, access, package, adapter)
+                                 for package in package_directories(args.path)], "errors": []}
+        finally:
+            adapter.close()
     if args.action == "delete":
         return erase(db, path, "recording", args.subject, args.key, args.reason, access)
     if args.action == "audience":

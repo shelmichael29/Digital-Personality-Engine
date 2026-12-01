@@ -128,6 +128,10 @@ def test_349_model_lock_validation(tmp_path, monkeypatch):
         directory = tmp_path / folder
         directory.mkdir(parents=True)
         (directory / "weights.bin").write_bytes(b"synthetic model bytes")
+    nltk_dir = tmp_path / "nltk/tokenizers/punkt_tab/english"
+    nltk_dir.mkdir(parents=True)
+    for name in ("collocations.tab", "sent_starters.txt", "abbrev_types.txt", "ortho_context.tab"):
+        (nltk_dir / name).write_text("synthetic fixture")
     report = check_models(tmp_path, write_lock=True)
     assert check_models(tmp_path)["combined_sha256"] == report["combined_sha256"]
     (tmp_path / "asr/fixture/weights.bin").write_bytes(b"changed")

@@ -14,6 +14,7 @@ models/
   asr/large-v3/
   align/en/
   diarize/config.yaml
+  nltk/tokenizers/punkt_tab/english/
   models.lock.json
 ```
 
@@ -43,6 +44,7 @@ for relative, repo in models.items():
                       token=os.environ.get("HF_TOKEN"))
     (destination / "revision.txt").write_text(revision + "\n")
 PYMODELS
+python -m nltk.downloader -d "$DPE_ASR_MODEL_DIR/nltk" punkt_tab
 unset HF_TOKEN
 dpe asr check --model-dir "$DPE_ASR_MODEL_DIR" --write-lock
 ```
@@ -81,3 +83,12 @@ WER uses word-level Levenshtein distance after case folding, punctuation removal
 Prefer publisher captions where available. Rights must allow local processing. `dpe asr transcribe-file AUDIO --out FILE.vtt --engine mock` creates anonymous WebVTT and an engine sidecar without opening a database. Relabel voices explicitly before public import.
 
 Hosted adapters require Sheldon's approval, a new adapter module, the vault allow-list, and tests asserting the vendor's no-training and zero-retention parameters on every request. Every declared participant and the subject must have active capture, retention and transfer. Unknown participants are refused. A result containing undeclared speakers is discarded and logged as an incident. No hosted adapter ships in this milestone.
+
+
+## Threads, timing and NLTK data
+
+`--threads N` selects CPU threads for faster-whisper and Torch. The default is the number of logical CPUs. Try fewer threads if the computer becomes unresponsive or memory pressure increases. Models are loaded once per command. Minimum memory for this version has not been measured.
+
+The English `punkt_tab` model contains `collocations.tab`, `sent_starters.txt`, `abbrev_types.txt` and `ortho_context.tab`. NLTK data is Apache-2.0. These are text/tabular files in the installed NLTK version. WhisperX requests a path ending in `.pickle`, which NLTK redirects to its non-pickle Punkt loader. The folder is trusted only after its contents have been hash-locked. After adding NLTK data to an existing model directory, rerun `dpe asr check --model-dir DIR --write-lock`.
+
+The report distinguishes total RTF, including loading and lock verification, from inference RTF, which sums diarization, transcription, alignment and speaker assignment. It records stage times, CPU model, logical CPUs, RAM, thread count and peak process RSS. DPE decodes audio with FFmpeg and passes waveforms to pyannote. A torchcodec loading warning is harmless for that waveform path.
