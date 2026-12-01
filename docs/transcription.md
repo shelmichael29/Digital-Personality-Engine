@@ -19,7 +19,7 @@ models/
 
 The ASR directories contain converted faster-whisper models. The language alignment directory contains a Hugging Face wav2vec2 processor and weights. The diarization configuration must reference local community-1 model files. Local paths in configuration must resolve on the current machine. DPE refuses absent models and model-file changes after locking.
 
-Create a Hugging Face account and accept the terms of `pyannote/speaker-diarization-community-1`. Its CC-BY-4.0 attribution must accompany redistributed copies. Record the upstream revision and license when downloading each model. The faster-whisper conversion of Whisper uses the MIT-licensed Whisper weights. Check the selected wav2vec2 model card for its license, commonly Apache-2.0 for the English base model. Keep tokens in the download shell and model files outside git.
+Create a Hugging Face account and accept the terms of `pyannote/speaker-diarization-community-1`. Its CC-BY-4.0 attribution must accompany redistributed copies. Record the upstream revision and license when downloading each model. The faster-whisper conversion of Whisper uses the MIT-licensed Whisper weights. The selected English alignment model, `facebook/wav2vec2-base-960h`, uses Apache-2.0. Keep its license alongside the local weights. Keep tokens in the download shell and model files outside git.
 
 Prepare models manually from the shell where the optional extra is installed. These commands use the Hugging Face client installed with the pinned WhisperX stack. Set `HF_TOKEN` only in that download shell after accepting the community-1 terms. Choose a private `DPE_ASR_MODEL_DIR` outside git.
 
