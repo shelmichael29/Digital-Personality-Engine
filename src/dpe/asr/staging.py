@@ -15,7 +15,7 @@ from dpe.vault.access import audit, require_access
 from dpe.vault.storage import private_path
 
 from .assemble import assemble
-from .registry import get_transcriber, preflight, transcribe
+from .registry import preflight, transcribe
 
 
 def root(db_path, sid):
@@ -43,22 +43,19 @@ def replace_stage(directory, manifest, transcript, metadata):
             raise
 
 
-def transcribe_package(db, db_path, args, access, package):
+def transcribe_package(db, db_path, args, access, package, adapter):
     require_access(db, access, admin=True)
     if subject(db, args.subject).get("subject_kind") != "personal":
         raise DPEError("transcription requires a personal subject")
     manifest = _load_package(package, verify_audio=False)
     if manifest["subject_id"] != args.subject:
         raise DPEError("subject_id: package differs from requested subject")
-    options = {} if args.engine == "mock" else {key: getattr(args, key) for key in
-                                                ("model_dir", "device", "asr_model", "compute_type", "batch_size")}
     relative = f'staging/{args.subject}/{manifest["recording_key"]}'
     if db.execute("""SELECT 1 FROM deletion_ledger l LEFT JOIN json_each(l.record,'$.staging') r
                       WHERE r.value=? OR (json_extract(l.record,'$.kind')='recording'
                       AND json_extract(l.record,'$.subject_id')=? AND json_extract(l.record,'$.key')=?) LIMIT 1""",
                   (relative, args.subject, manifest["recording_key"])).fetchone():
         raise DPEError("recording: staging key reserved by a deletion tombstone")
-    adapter = get_transcriber(args.engine, **options)
     preflight(adapter, db, access, manifest)
     check_audience(db, manifest["audience"])
     data, assets, _, _, _, _ = load_package(package)
@@ -67,10 +64,13 @@ def transcribe_package(db, db_path, args, access, package):
     declared = data["participants"]
     hint = None if any(p["role"] == "unknown" for p in declared) else len(declared)
     rows, labels, reasons = [], [], []
+    stages = dict.fromkeys(("lock_ms", "load_ms", "diarize_ms", "asr_ms", "align_ms", "assign_ms"), 0.0)
     started = perf_counter()
     for index, asset in enumerate(assets):
         result = transcribe(adapter, asset["path"], language=args.language or data["language"],
                             min_speakers=1 if hint else None, max_speakers=hint, db=db, access=access, manifest=data)
+        for key in stages:
+            stages[key] += getattr(adapter, "last_timings", {}).get(key, 0)
         output, names, findings = assemble(result, offset_ms=asset["offset_ms"], asset=index, first_label=len(labels) + 1)
         rows.extend(output["segments"])
         labels.extend(names)
@@ -87,7 +87,9 @@ def transcribe_package(db, db_path, args, access, package):
                 transcript=dict(path="transcript.json", format="dpe_json", method="asr",
                                 engine=dict(name=adapter.name, version=adapter.describe().version)))
     metadata = dict(engine=asdict(adapter.describe()), originals=[str(a["path"].resolve()) for a in assets],
-                    audio_ms=audio_ms, wall_ms=elapsed, rtf=elapsed / audio_ms, reasons=reasons, mappings=[])
+                    audio_ms=audio_ms, wall_ms=elapsed, rtf=elapsed / audio_ms, rtf_total=elapsed / audio_ms,
+                    rtf_inference=sum(stages[k] for k in ("diarize_ms", "asr_ms", "align_ms", "assign_ms")) / audio_ms,
+                    stages_ms=stages, threads=args.threads, reasons=reasons, mappings=[])
     destination = inside(root(db_path, args.subject), identifier(data["recording_key"]))
     replace_stage(destination, data, {"segments": rows}, metadata)
     audit(db, access, "recording transcribe", args.subject, [data["recording_key"]], external=adapter.external)

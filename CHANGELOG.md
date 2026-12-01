@@ -1,3 +1,7 @@
+# 0.5.2
+
+Reuses local ASR models for each command, adds locked offline NLTK sentence data and CPU thread control, and records stage timings, hardware facts, hypotheses and detailed benchmark metrics. Schema remains at 7.
+
 # 0.5.1
 
 Adds offline local transcription with explicit speaker assignment, private staging and deletion coverage, word timings and engine provenance, v2 recordings with unambiguous multi-file timelines, and local WER/DER benchmarks. WhisperX is an optional extra. Schema 7 adds transcription provenance, words and the external-ASR allow-list. Bench requires the correct vault, staging is owner/executor-only, and offline execution rejects attempted networking even when a library catches the error. Diarization-derived VAD preserves upstream chunk packing.
