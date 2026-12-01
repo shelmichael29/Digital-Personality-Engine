@@ -172,3 +172,30 @@ def test_369_command_closes_on_second_package_failure(packages, monkeypatch):  #
                    "--engine", "mock", code=2)
     assert "fixture failure" in error
     assert calls == ["call", "call", "close"]
+
+
+def test_372_mock_output_matches_m51(tmp_path):
+    import io
+    import json
+    import subprocess
+    import tarfile
+    from dpe.asr.assemble import assemble
+    from dpe.asr.interface import Segment, TranscriptResult, Word
+    archive = subprocess.check_output(["git", "archive", "d2c9915", "src/dpe"])
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
+        for member in tree:
+            if member.isfile():
+                destination = tmp_path / member.name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with tree.extractfile(member) as stream:
+                    destination.write_bytes(stream.read())
+    script = '''import json
+from dpe.asr.assemble import assemble
+from dpe.asr.interface import Segment, TranscriptResult, Word
+result=TranscriptResult("en",2000,[Segment(0,2000,"fictional dial",[Word("fictional",0,1000,.8,"A"),Word("dial",1000,2000,.9,"A")])],["A"])
+print(json.dumps(assemble(result,offset_ms=4000,asset=1),sort_keys=True))'''
+    old = subprocess.check_output([sys.executable, "-c", script], cwd=tmp_path,
+                                  env={**os.environ, "PYTHONPATH": str(tmp_path / "src")}, text=True)
+    result = TranscriptResult("en", 2000, [Segment(0, 2000, "fictional dial", [
+        Word("fictional", 0, 1000, .8, "A"), Word("dial", 1000, 2000, .9, "A")])], ["A"])
+    assert json.loads(old) == json.loads(json.dumps(assemble(result, offset_ms=4000, asset=1)))
