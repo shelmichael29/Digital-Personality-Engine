@@ -36,3 +36,9 @@ The explicit `--without-current-ledger "reason"` override records the loss in th
 Personal evaluation uses the owner-only `eval/` directory beside the vault database. Both `--eval-dir` and `DPE_EVAL_DIR` must point there when supplied. Backups include this directory. Recording deletion and capture or retention revocation erase affected runs, including reviewer packets and reports. Restore replays those deletions before publishing the vault. Earlier personal prompt-only runs inside the vault lack prompt provenance and are removed conservatively.
 
 The owner must remove exports, WAV files written by `dpe source clip`, and any other copies outside the vault. Vault deletion cannot reach those copies, including personal evaluation directories created outside the vault by an earlier build.
+
+## Transcription staging
+
+Transcription stages private packages under `staging/<subject>/<recording_key>/` inside the vault, with owner-only directories and files. Staging contains the transcript, declared participants, engine metadata and references to the original audio. Successful import removes staging unless explicitly retained. Capture or retention revocation, person deletion and recording deletion remove affected staged packages through tombstones. Staging is excluded from backups. Restore never brings it back.
+
+Personal ASR benchmarks belong under `eval/asr/`, are backed up with eval artifacts and are erased by the same ledger. Original audio-only packages outside the vault remain the owner's responsibility to erase.

@@ -66,3 +66,13 @@ python tests/fixtures/family/walkthrough.py --root build/m5-family-demo
 ```
 
 Use a fresh ignored directory for each run. The walkthrough runs offline with `mock` and uses a second database for restore. Its deliberately refused admin command and interrupted deletion are part of the transcript.
+
+## Package v2 and audio-only packages
+
+Version 1 retains the single-file rule and stores transcript time plus the asset offset. Version 2 places transcript and segment times directly on the recording timeline. An asset's offset is the timeline position where its file starts. Clips subtract this offset to find the frame inside the file.
+
+Version 2 requires at least one audio asset. Intervals `[offset_ms, offset_ms + duration_ms)` may have gaps and must not overlap. Every transcript turn must fit wholly within exactly one interval. An optional zero-based `asset` key on a dpe_json segment must agree with that interval. Gaps, boundary crossings and mismatches are refused. Asset regions retain their file-relative clock metadata.
+
+Set `transcript` to null for an audio-only package. Validation reports `needs_transcription`; import requests transcription first. Transcription writes a staged v2 package, including for v1 inputs, preserving their effective timeline by adding the original file offset. Staged v2 manifests retain `declared_participants` alongside initially unknown engine participants. See [Transcription](transcription.md) for mapping and import.
+
+A v2 transcript can contain `{"segments":[{"start_ms":6100,"end_ms":7100,"speaker":"FINCH","text":"The fictional bell rang.","asset":1,"words":[{"w":"The","start_ms":6100,"end_ms":6200,"p":0.9,"speaker":"FINCH"}]}]}`. Null word times and probabilities are accepted and preserved.

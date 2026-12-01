@@ -91,3 +91,46 @@ def build(root):
     package(root, "R0006", "bracket", f"[00:00:00] FINCH: {STORY}", [FINCH], bad_hash=True)
     package(root, "R0007", "srt", "1\n00:00:00,000 --> 00:00:01,000\nFINCH: The papier mache telescope rose.",
             [FINCH], audio=False)
+
+
+def build_asr(root):
+    """Synthetic ASR inputs and hash-bound outputs, generated without speech files."""
+    for key in ("A0001", "A0002", "A0003", "A0004", "A0005", "A0006"):
+        people = [FINCH, WREN] if key != "A0006" else [FINCH, dict(label="LARK", person_key="LARK", role="participant")]
+        if key == "A0002":
+            people.append(UNKNOWN)
+        folder = package(root, key, "dpe_json", "", people, frequency=17)
+        manifest = json.loads((folder / "recording.json").read_text())
+        manifest["transcript"] = None
+        if key in {"A0002", "A0003", "A0004", "A0005"}:
+            manifest["package_version"] = 2
+            second = folder / "audio/second.wav"
+            with wave.open(str(second), "wb") as wav:
+                wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+                wav.writeframes(b"".join(struct.pack("<h", (i * 23) % 1000) for i in range(32000)))
+            manifest["audio"].append(dict(manifest["audio"][0], path="audio/second.wav", offset_ms=6000,
+                                           sha256=hashlib.sha256(second.read_bytes()).hexdigest()))
+        if key == "A0005":
+            manifest["audio"][1]["offset_ms"] = 3000
+        reference = {"segments": [dict(start_ms=0, end_ms=1000, speaker="FINCH", text="The fictional dial moved.", asset=0),
+                                  dict(start_ms=6100, end_ms=7100, speaker="WREN", text="The fictional bell rang.", asset=1)]}
+        if key in {"A0003", "A0004", "A0005"}:
+            manifest["transcript"] = dict(path="transcript.json", format="dpe_json", method="human")
+            if key == "A0004":
+                reference["segments"][1].update(start_ms=4500, end_ms=5000)
+            (folder / "transcript.json").write_text(json.dumps(reference))
+        (folder / "recording.json").write_text(json.dumps(manifest))
+        for asset in manifest["audio"]:
+            audio = folder / asset["path"]
+            result = dict(audio_sha256=asset["sha256"], language="en", duration_ms=4000,
+                          speakers=["SPEAKER_00", "SPEAKER_01"], segments=[
+                dict(start_ms=0, end_ms=2000, text="The fictional dial slowly moved", words=[
+                    dict(text=text, start_ms=i * 400, end_ms=(i + 1) * 400, p=.9,
+                         speaker="SPEAKER_00" if i < 3 else "SPEAKER_01")
+                    for i, text in enumerate("The fictional dial slowly moved".split())]),
+                dict(start_ms=2100, end_ms=2900, text="Fictional silence", words=[dict(text="Fictional", speaker=None),
+                                                                                 dict(text="silence", speaker=None)]),
+                dict(start_ms=3000, end_ms=4000, text="The fictional bell rang", words=[
+                    dict(text=text, start_ms=3000 + i * 250, end_ms=3250 + i * 250, p=.3, speaker="SPEAKER_00")
+                    for i, text in enumerate("The fictional bell rang".split())])])
+            audio.with_name(audio.name + ".mock_asr.json").write_text(json.dumps(result))

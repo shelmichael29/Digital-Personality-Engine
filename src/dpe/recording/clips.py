@@ -20,6 +20,10 @@ def media_info(db, ref):
                         (row["id"], row["start_ms"] - row["offset_ms"], row["end_ms"] - row["offset_ms"])).fetchone()
     info = {key: row[key] for key in ("start_ms", "end_ms", "playable", "state")}
     info.update(asset_sha256=row["sha256"], **(dict(region) if region else {}))
+    engine = db.execute("""SELECT engine_name,engine_version FROM transcription_runs
+                           WHERE source_id=? ORDER BY id DESC LIMIT 1""", (row["source_id"],)).fetchone()
+    if engine:
+        info["engine"] = dict(name=engine["engine_name"], version=engine["engine_version"])
     return row, info
 
 

@@ -23,6 +23,7 @@ class Cue:
     text: str
     uncertain: bool = False
     probability: float | None = None
+    asset: int | None = None
 
 
 def timestamp(raw):
@@ -81,39 +82,41 @@ def json_cues(text):
         raise DPEError("transcript.segments: expected array")
     for number, segment in enumerate(data["segments"], 1):
         field = f"transcript.segments[{number}]"
-        keys(segment, field, "start_ms end_ms speaker text", "confidence words")
+        keys(segment, field, "start_ms end_ms speaker text", "confidence words asset")
         label = string(segment["speaker"], field + ".speaker")
         body = string(segment["text"], field + ".text")
         start = integer(segment["start_ms"], field + ".start_ms")
         end = integer(segment["end_ms"], field + ".end_ms")
         confidence = segment.get("confidence")
-        if "confidence" in segment:
+        if confidence is not None:
             probability(confidence, field + ".confidence")
         words = segment.get("words", [])
         if not isinstance(words, list):
             raise DPEError(f"{field}.words: expected array")
         for word in words:
-            keys(word, field + ".words", "w", "start_ms end_ms p")
+            keys(word, field + ".words", "w", "start_ms end_ms p speaker")
             string(word["w"], field + ".words.w")
             for time in ("start_ms", "end_ms"):
-                if time in word:
+                if word.get(time) is not None:
                     integer(word[time], field + ".words." + time)
-            if "p" in word:
+            if word.get("p") is not None:
                 probability(word["p"], field + ".words.p")
-        yield Cue(label.removesuffix("?"), start, end, body, label.endswith("?"), confidence)
+        yield Cue(label.removesuffix("?"), start, end, body, label.endswith("?"), confidence, segment.get("asset"))
 
 
-def read_turns(text, kind, speakers, method, *, end_ms=None, unlabeled=False):
+def read_turns(text, kind, speakers, method, *, end_ms=None, unlabeled=False, asset_for=None):
     if kind == "bracket":
         return text, bracket_turns(text, speakers, method, "transcript", unlabeled=unlabeled, end_ms=end_ms)
     raw = json_cues(text) if kind == "dpe_json" else captions(text, kind)
     joined = []
     for index, cue in enumerate(raw, 1):
+        if asset_for is not None:
+            cue.asset = asset_for(cue.start, cue.end)
         if cue.label not in speakers:
             raise DPEError(f"transcript cue {index}: unmapped speaker")
         if not cue.text or cue.end <= cue.start or joined and cue.start < joined[-1].start:
             raise DPEError(f"transcript cue {index}: empty text or invalid cue interval")
-        if joined and joined[-1].label == cue.label:
+        if joined and joined[-1].label == cue.label and joined[-1].asset == cue.asset:
             prior = joined[-1]
             prior.text += "\n" + cue.text
             prior.end = max(prior.end, cue.end)

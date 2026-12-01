@@ -5,13 +5,14 @@ import json
 import os
 import shutil
 import tempfile
+from pathlib import Path
 from collections import Counter
 
 from dpe.consent.state import current, subject_person
 from dpe.db.anchors import count_document
 from dpe.db.connection import insert, now, recording_id, subject
 from dpe.errors import DPEError
-from dpe.eval.storage import locked
+from dpe.eval.storage import locked, read_json
 from dpe.ingest.exchanges import build_exchanges
 from dpe.ingest.fingerprint import signature, signature3
 from dpe.ingest.importer import mark_duplicate
@@ -22,7 +23,7 @@ from dpe.vault.access import audit, require_access
 from dpe.vault.ledger import erase, read_ledger, verify_head
 from dpe.vault.storage import configured_paths, private_path
 
-from .package import FORMATS, ROLES, load_package, package_directories
+from .package import FORMATS, ROLES, load_package, package_directories, timeline_asset
 
 
 def check_audience(db, audience):
@@ -111,14 +112,24 @@ def record_one(db, package, sid, root, access, threshold, *, dry=False):
     require_access(db, access, admin=True)
     if subject(db, sid).get("subject_kind") != "personal":
         raise DPEError("recording import requires a personal subject")
-    data, assets, labels, body, turns, fingerprint = load_package(package)
+    staging = None
+    vault_file = db.execute("PRAGMA database_list").fetchone()[2]
+    staged_root = Path(vault_file).resolve().parent / "staging" / sid
+    if package.resolve().parent == staged_root:
+        staging = read_json(package / "staging.json")
+    data, assets, labels, body, turns, fingerprint = load_package(
+        package, originals=staging["originals"] if staging else None)
     if data["subject_id"] != sid:
         raise DPEError("subject_id: package differs from requested subject")
+    if data["transcript"] is None:
+        check_people(db, sid, labels)
+        check_audience(db, data["audience"])
+        raise DPEError("transcribe this package first: dpe recording transcribe")
     created = []
     try:
         db.execute("BEGIN IMMEDIATE")
         summary = persist_package(db, data, assets, labels, body, turns, fingerprint, root, package, access,
-                                  threshold, created, dry=dry)
+                                  threshold, created, dry=dry, staging=staging)
         if dry:
             db.rollback()
         else:
@@ -128,11 +139,13 @@ def record_one(db, package, sid, root, access, threshold, *, dry=False):
             path.unlink(missing_ok=True)
         db.rollback()
         raise
+    if staging and not dry:
+        summary["staged_path"] = str(package)
     return summary
 
 
 def persist_package(db, data, assets, labels, body, turns, fingerprint, root, package, access,
-                    threshold, created, *, dry):
+                    threshold, created, *, dry, staging=None):
     sid, key = data["subject_id"], data["recording_key"]
     if not db.execute("SELECT 1 FROM viewers WHERE role='owner'").fetchone():
         raise DPEError("recording import requires an owner viewer")
@@ -141,6 +154,9 @@ def persist_package(db, data, assets, labels, body, turns, fingerprint, root, pa
                   (sid, key)).fetchone():
         raise DPEError(f"{key}: recording was deleted")
     linked, consent, warnings = check_people(db, sid, labels)
+    if data.get("declared_participants"):
+        from .package import participants
+        check_people(db, sid, participants(data["declared_participants"]))
     check_audience(db, data["audience"])
     existing = db.execute("SELECT id,recording_sha256 FROM sources WHERE subject_id=? AND source_key=?",
                           (sid, key)).fetchone()
@@ -195,7 +211,8 @@ def persist_package(db, data, assets, labels, body, turns, fingerprint, root, pa
         for region in asset["regions"]:
             insert(db, "media_regions", asset_id=asset_id, **region)
         media.append((asset_id, asset))
-    counts = add_segments(db, sid, source, doc, speakers, labels, body, turns, media, threshold)
+    counts = add_segments(db, sid, source, doc, speakers, labels, body, turns, media, threshold, data["package_version"])
+    save_transcript_metadata(db, source, doc, data, package, staging)
     counts.update(media_assets=len(media), recording=key, status="success", warnings=warnings)
     count_document(db, sid, three)
     mark_duplicate(db, doc, sid, minhash, key)
@@ -205,16 +222,20 @@ def persist_package(db, data, assets, labels, body, turns, fingerprint, root, pa
     return counts
 
 
-def add_segments(db, sid, source, doc, speakers, labels, body, turns, media, threshold):
+def add_segments(db, sid, source, doc, speakers, labels, body, turns, media, threshold, package_version=1):
     counts, quarantined = Counter(segments=0, subject_segments=0), Counter()
     for turn in turns:
         reasons = reasons_for(body[turn.start:turn.end], turn, turns, threshold)
         asset_id, offset = None, 0
         if media:
-            (asset_id, asset), = media
-            if turn.end_ms > asset["duration_ms"]:
+            if package_version == 2:
+                index = timeline_asset([entry[1] for entry in media], turn.start_ms, turn.end_ms)
+                asset_id, asset = media[index]
+            else:
+                (asset_id, asset), = media
+            if package_version == 1 and turn.end_ms > asset["duration_ms"]:
                 raise DPEError("transcript timing: turn outside audio duration")
-            offset = asset["offset_ms"]
+            offset = asset["offset_ms"] if package_version == 1 else 0
         for span in segment_turns(body, [turn], 1200):
             text = body[span.start:span.end]
             is_subject = labels[span.label]["role"] == "subject"
@@ -240,6 +261,14 @@ def add_segments(db, sid, source, doc, speakers, labels, body, turns, media, thr
 
 
 def execute(db, args, path, access, vault):
+    if args.action in {"transcribe", "assign-speakers", "staging"}:
+        from dpe.asr.staging import assign, staging_command, transcribe_package
+        if args.action == "assign-speakers":
+            return assign(db, path, args, access)
+        if args.action == "staging":
+            return staging_command(db, path, args, access)
+        return {"packages": [transcribe_package(db, path, args, access, package)
+                             for package in package_directories(args.path)], "errors": []}
     if args.action == "delete":
         return erase(db, path, "recording", args.subject, args.key, args.reason, access)
     if args.action == "audience":
@@ -267,10 +296,60 @@ def execute(db, args, path, access, vault):
 def import_packages(db, args, root, access, results, errors):
     for package in package_directories(args.path):
         try:
-            results.append(record_one(db, package, args.subject, root, access, args.min_asr_confidence,
-                                      dry=args.dry_run))
+            result = record_one(db, package, args.subject, root, access, args.min_asr_confidence, dry=args.dry_run)
+            staged_path = result.pop("staged_path", None)
+            if staged_path and not args.keep_staged:
+                shutil.rmtree(staged_path)
+            results.append(result)
         except DPEError as exc:
             if not args.continue_on_error:
                 raise DPEError(f"{package.name}: {exc}") from None
             errors.append({"package": package.name, "error": str(exc)})
     return {"packages": results, "errors": errors}
+
+def save_transcript_metadata(db, source, doc, data, package, staging):
+    transcript = data["transcript"]
+    if transcript["method"] == "asr":
+        engine = staging["engine"] if staging else transcript["engine"]
+        insert(db, "transcription_runs", source_id=source, subject_id=data["subject_id"],
+               engine_name=engine["name"], engine_version=engine["version"],
+               **{key: engine.get(key) for key in ("asr_model", "align_model", "diarize_pipeline",
+                                                  "model_lock_sha256", "device", "compute_type")},
+               model_revisions_json=json.dumps(engine.get("model_revisions")) if staging else None,
+               language=data["language"], audio_ms=staging["audio_ms"] if staging else None,
+               wall_ms=staging["wall_ms"] if staging else None,
+               speaker_mapping_json=json.dumps(staging["mappings"]) if staging else None)
+    if transcript["format"] != "dpe_json":
+        return
+    raw = read_json(package / transcript["path"])
+    segments = db.execute("SELECT id,start_ms,end_ms,speaker_id FROM segments WHERE document_id=? ORDER BY ordinal",
+                          (doc,)).fetchall()
+    ordinals = Counter()
+    for cue in raw["segments"]:
+        offset = data["audio"][0]["offset_ms"] if data["package_version"] == 1 and data["audio"] else 0
+        label = cue["speaker"].removesuffix("?")
+        speaker = db.execute("SELECT id FROM speakers WHERE source_id=? AND label=?", (source, label)).fetchone()[0]
+        containing = [row for row in segments if row["speaker_id"] == speaker
+                      and row["start_ms"] <= cue["start_ms"] + offset and row["end_ms"] >= cue["end_ms"] + offset]
+        if not containing:
+            raise DPEError("transcript words: cue has no containing segment")
+        # Shared chunks retain the turn's time range. Keep its ordered words on the first chunk.
+        row = containing[0]
+        for word in cue.get("words", []):
+            ordinals[row["id"]] += 1
+            insert(db, "segment_words", segment_id=row["id"], ordinal=ordinals[row["id"]], text=word["w"],
+                   start_ms=word["start_ms"] + offset if word.get("start_ms") is not None else None,
+                   end_ms=word["end_ms"] + offset if word.get("end_ms") is not None else None,
+                   probability=word.get("p"))
+    if staging:
+        for finding in staging["reasons"]:
+            for row in segments:
+                if row["start_ms"] < finding["end_ms"] and row["end_ms"] > finding["start_ms"]:
+                    existing = db.execute("SELECT reasons FROM quarantine WHERE segment_id=?", (row["id"],)).fetchone()
+                    reasons = json.loads(existing[0]) if existing else []
+                    if finding["reason"] not in reasons:
+                        reasons.append(finding["reason"])
+                    db.execute("UPDATE segments SET attribution_confidence='low' WHERE id=?", (row["id"],))
+                    db.execute("""INSERT INTO quarantine(segment_id,reasons) VALUES(?,?)
+                                  ON CONFLICT(segment_id) DO UPDATE SET reasons=excluded.reasons""",
+                               (row["id"], json.dumps(reasons)))

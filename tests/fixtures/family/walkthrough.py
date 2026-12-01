@@ -9,7 +9,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from builder import SUBJECT, build, setup
+from builder import SUBJECT, build, build_asr, setup
 from dpe.cli import main
 from dpe.errors import DPEError
 from dpe.eval.storage import require_ignored
@@ -63,6 +63,32 @@ def walk(root):
     invoke("vault", "repair", *owner, db=restored)
     invoke("vault", "access-log", *owner, db=restored)
     invoke("db", "check", db=restored)
+    invoke("db", "check")
+
+    build_asr(packages)
+    invoke("recording", "validate", packages / "A0001")
+    for key in ("A0001", "A0002"):
+        invoke("recording", "transcribe", packages / key, *personal, *owner, "--engine", "mock")
+    invoke("recording", "staging", "list", *personal, *owner)
+    for key in ("A0001", "A0002"):
+        invoke("recording", "assign-speakers", key, *personal, *owner,
+               "--map", "UNKNOWN_1=FINCH", "--map", "UNKNOWN_2=WREN",
+               *(("--map", "UNKNOWN_4=FINCH", "--map", "UNKNOWN_5=WREN", "--merge") if key == "A0002" else ()))
+        invoke("recording", "import", root / "staging" / SUBJECT / key, *personal, *owner)
+    invoke("quarantine", "list", *personal, *owner)
+    for viewer in ("MEMBER", "OWNER"):
+        invoke("search", "fictional dial", *personal, "--viewer", viewer)
+        invoke("ask", "Tell me about the fictional dial.", *personal, "--viewer", viewer, "--provider", "mock")
+    import sqlite3
+    with sqlite3.connect(database) as connection:
+        ref = connection.execute("""SELECT g.id FROM segments g JOIN sources s ON s.id=g.source_id
+                                    WHERE s.source_key='A0002' AND g.start_ms>=6000 ORDER BY g.id LIMIT 1""").fetchone()[0]
+    invoke("source", "clip", ref, *owner, "--out", root / "second-chunk.wav")
+    invoke("asr", "bench", "--ref", packages / "A0003", "--hyp-out", root / "eval/asr/fixture",
+           *owner, "--engine", "mock")
+    invoke("recording", "transcribe", packages / "A0001", *personal, *owner, "--engine", "mock")
+    invoke("consent", "revoke", *personal, *owner, "--person", "WREN", "--scope", "retention")
+    invoke("recording", "staging", "list", *personal, *owner)
     invoke("db", "check")
 
 

@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from dpe import __version__
+from dpe.asr.commands import register_asr, execute as asr_command
 from dpe.corpus_cli import corpus_command, register
 from dpe.intake import intake
 from dpe.config import db_path
@@ -63,6 +64,7 @@ def parser():
         return subs.add_parser(key, parents=[globals_])
 
     top = sub(root, "command")
+    register_asr(top, sub, command)
     db = sub(command(top, "db"), "action")
     command(db, "migrate")
     command(db, "check")
@@ -221,13 +223,15 @@ def dispatch(db, a, path=None):
         access = cli_access(db, a, admin=cmd == "subject" and a.action == "add")
         require_access(db, access, admin=cmd == "subject" and a.action == "add")
         bind_access(db, access)
-        allowed = (cmd in {"search", "ask", "chat", "smoke", "export", "eval"}
+        allowed = (cmd in {"search", "ask", "chat", "smoke", "export", "eval", "asr"}
                    or cmd == "subject" and a.action in {"add", "show", "list"}
                    or cmd in {"evidence", "exchange"} and a.action in {"show", "list"})
         if not allowed:
             raise DPEError("command is not enabled for family vaults")
         if cmd == "subject":
             audit(db, access, "subject " + a.action, getattr(a, "id", None))
+    if cmd == "asr":
+        return asr_command(a, db=db, db_path=path, access=access)
     if cmd == "eval":
         return dispatch_eval(db, a, access=access)
     if cmd == "export":
@@ -326,6 +330,13 @@ def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     try:
         a = parser().parse_args(args)
+        if a.command == "asr" and a.action in {"check", "transcribe-file"}:
+            result = asr_command(a)
+            if getattr(a, "json", False):
+                print(json.dumps(result, ensure_ascii=False))
+            else:
+                render(result)
+            return 0
         if a.command == "recording" and a.action == "validate":
             result = validate_packages(a.path)
             if getattr(a, "json", False):

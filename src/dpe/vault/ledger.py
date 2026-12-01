@@ -121,9 +121,12 @@ def source_ids(db, sid, key):
 def eval_run_path(db_path, sid, relative):
     root = Path(db_path).resolve().parent
     parts = Path(relative).parts
-    if len(parts) != 4 or parts[:3] != ("eval", identifier(sid), "runs"):
+    regular = len(parts) == 4 and parts[:3] == ("eval", identifier(sid), "runs")
+    bench = len(parts) >= 2 and parts[:2] == ("eval", "asr")
+    if not regular and not bench:
         raise IntegrityFailure("deletion ledger: invalid evaluation run path")
-    identifier(parts[3])
+    for component in parts:
+        identifier(component)
     path = inside(root, *parts)
     if path != path.resolve():
         raise IntegrityFailure("deletion ledger: unsafe evaluation run path")
@@ -179,7 +182,50 @@ def affected_runs(db_path, record):
             hit = True
         if hit:
             affected.append(rel)
+    for path in sorted(inside(root, "eval", "asr").rglob("report.json")):
+        try:
+            report = read_json(path)
+            hit = any(row.get("subject_id") == sid and (
+                row.get("recording_key") == record["key"] if record["kind"] == "recording" else
+                any(p.get("person_key") == record["key"] for p in row.get("declared_participants", [])))
+                for row in report.get("recordings", []))
+        except DPEError:
+            hit = True
+        if hit:
+            affected.append(path.parent.relative_to(root).as_posix())
     return affected
+
+
+def affected_staging(db_path, record):
+    sid = record["subject_id"]
+    if not sid:
+        return []
+    root = Path(db_path).resolve().parent
+    directory = inside(root, "staging", identifier(sid))
+    found = []
+    for package in sorted(directory.glob("*")):
+        if not package.is_dir():
+            continue
+        try:
+            manifest = read_json(inside(package, "recording.json"))
+            declared = manifest.get("declared_participants", manifest["participants"])
+            affected = (record["kind"] == "recording" and manifest["recording_key"] == record["key"]
+                        or record["kind"] in {"person", "revoke"}
+                        and any(p["person_key"] == record["key"] for p in declared))
+        except DPEError:
+            affected = True
+        if affected:
+            found.append(package.relative_to(root).as_posix())
+    return found
+
+
+def staged_path(db_path, record, rel):
+    parts = Path(rel).parts
+    if len(parts) != 3 or parts[:2] != ("staging", identifier(record["subject_id"])):
+        raise IntegrityFailure("deletion ledger: invalid staging path")
+    identifier(parts[2])
+    root = Path(db_path).resolve().parent
+    return inside(root, *parts)
 
 
 def plan(db, db_path, kind, sid, key, reason, access, scope=None):
@@ -188,10 +234,11 @@ def plan(db, db_path, kind, sid, key, reason, access, scope=None):
     sources, segment_rows, exchange_refs, assets = [], [], [], []
     if kind == "recording":
         sources = source_ids(db, sid, key)
-        if not sources:
+        if sources:
+            segment_rows = db.execute("SELECT id,content_hash FROM segments WHERE source_id=?", (sources[0],)).fetchall()
+            assets = db.execute("SELECT sha256,rel_path FROM media_assets WHERE source_id=?", (sources[0],)).fetchall()
+        elif not inside(Path(db_path).resolve().parent, "staging", identifier(sid), identifier(key)).is_dir():
             raise DPEError("recording unavailable")
-        segment_rows = db.execute("SELECT id,content_hash FROM segments WHERE source_id=?", (sources[0],)).fetchall()
-        assets = db.execute("SELECT sha256,rel_path FROM media_assets WHERE source_id=?", (sources[0],)).fetchall()
     elif kind in {"person", "revoke"}:
         person = db.execute("SELECT id FROM persons WHERE subject_id=? AND person_key=?", (sid, key)).fetchone()
         if not person:
@@ -227,6 +274,11 @@ def plan(db, db_path, kind, sid, key, reason, access, scope=None):
     record["affected_source_keys"] = sorted({row[0] for seg in segments for row in db.execute(
         "SELECT s.source_key FROM sources s JOIN segments g ON s.id=g.source_id WHERE g.id=?", (seg,))})
     record["eval_runs"] = affected_runs(db_path, record)
+    record["staging"] = affected_staging(db_path, record)
+    affected_sources = set(sources)
+    affected_sources.update(row[0] for seg in segments for row in db.execute("SELECT source_id FROM segments WHERE id=?", (seg,)))
+    record["transcription_runs"] = [row[0] for source in sorted(affected_sources) for row in
+                                    db.execute("SELECT id FROM transcription_runs WHERE source_id=?", (source,))]
     return record
 
 
@@ -236,6 +288,12 @@ def delete_refs(db, table, column, ids):
 
 def erase_sql(db, record):
     sources, segments, exchanges = record["sources"], record["segments"], record["exchanges"]
+    transcription_ids = record.get("transcription_runs", [])
+    if transcription_ids:
+        high = max(transcription_ids)
+        updated = db.execute("UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name='transcription_runs'", (high,))
+        if not updated.rowcount:
+            db.execute("INSERT INTO sqlite_sequence(name,seq) VALUES('transcription_runs',?)", (high,))
     for table, refs in (("sources", sources), ("segments", segments), ("exchanges", exchanges)):
         if refs:
             advance_recording_id(db, table, max(refs))
@@ -251,6 +309,7 @@ def erase_sql(db, record):
         for field in ("doc_a", "doc_b"):
             db.execute(f"DELETE FROM possible_duplicates WHERE {field} IN (SELECT id FROM documents WHERE source_id=?)",
                        (ident,))
+    delete_refs(db, "transcription_runs", "id", record.get("transcription_runs", []))
     delete_refs(db, "principle_evidence", "segment_id", segments)
     delete_refs(db, "principle_evidence", "source_id", sources)
     delete_refs(db, "exchange_tags", "exchange_id", exchanges)
@@ -284,6 +343,9 @@ def redact_access_log(db, record):
         for row in db.execute("SELECT id,command,refs FROM access_log WHERE subject_id=?", (sid,)).fetchall():
             original = json.loads(row["refs"])
             deleted = refs if row["command"] in private_commands else {record["key"]}
+            if row["command"].startswith(("recording transcribe", "recording assign-speakers", "recording staging", "asr bench")):
+                deleted = set(deleted) | set(record.get("affected_source_keys", []))
+                deleted.update(Path(rel).name for rel in record.get("staging", []))
             updated = [marker if ref in deleted else ref for ref in original]
             if updated != original:
                 db.execute("UPDATE access_log SET refs=? WHERE id=?", (canonical(updated), row["id"]))
@@ -329,6 +391,10 @@ def finish(db, db_path, media, ledger, record):
         if not db.execute("SELECT 1 FROM media_assets WHERE rel_path=? AND state='present'", (rel,)).fetchone():
             inside(media, rel).unlink(missing_ok=True)
     redact_sessions(db_path, record)
+    for rel in set(record.get("staging", [])) | set(affected_staging(db_path, record)):
+        directory = staged_path(db_path, record, rel)
+        if directory.exists():
+            shutil.rmtree(directory)
     for rel in set(record.get("eval_runs", [])) | set(affected_runs(db_path, record)):
         run = eval_run_path(db_path, record["subject_id"], rel)
         if run.exists():
@@ -373,10 +439,18 @@ def check_ledger(db, db_path):
     for record in rows:
         if record["kind"] == "recording" and source_ids(db, record["subject_id"], record["key"]):
             raise IntegrityFailure("deletion ledger: deleted recording is present")
+        for rel in record.get("staging", []):
+            if staged_path(db_path, record, rel).exists():
+                raise IntegrityFailure("deletion ledger: deleted staged package is present")
         for rel in record.get("eval_runs", []):
             if eval_run_path(db_path, record["subject_id"], rel).exists():
                 raise IntegrityFailure("deletion ledger: deleted evaluation run is present")
+        for ident in record.get("transcription_runs", []):
+            if db.execute("SELECT 1 FROM transcription_runs WHERE id=?", (ident,)).fetchone():
+                raise IntegrityFailure("deletion ledger: deleted transcription provenance is present")
         for ident in record["segments"]:
+            if db.execute("SELECT 1 FROM segment_words WHERE segment_id=?", (ident,)).fetchone():
+                raise IntegrityFailure("deletion ledger: deleted segment words are present")
             row = db.execute("SELECT content_hash FROM segments WHERE id=?", (ident,)).fetchone()
             if row and row[0] in record["content_sha256"]:
                 raise IntegrityFailure("deletion ledger: deleted segment is present")

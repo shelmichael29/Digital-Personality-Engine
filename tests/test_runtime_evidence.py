@@ -33,8 +33,8 @@ def test_91_upgrade(tmp_path, monkeypatch):
         assert [row[0] for row in db.execute("SELECT subject_kind FROM subjects")] == ["public_figure"] * len(before)
         assert db.execute("SELECT response_mode FROM subject_settings").fetchone()[0] == "third_person"
         migration.migrate(db)
-        assert db.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 6
-        db.execute("PRAGMA user_version=7")
+        assert db.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 7
+        db.execute("PRAGMA user_version=8")
         with pytest.raises(DPEError, match="newer"):
             migration.migrate(db)
     finally:
