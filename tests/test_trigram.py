@@ -98,7 +98,7 @@ def test_83_schema_two_upgrade(tmp_path,monkeypatch):
             attribution_confidence,content_hash,word_count) VALUES(1,1,?,?,0,8,'line','not_applicable',?,2)""",
             (n,t,t))
     prior = tuple(db.execute("SELECT * FROM documents").fetchone())
-    assert migrations.migrate(db)["applied"] == [3,4,5,6]
+    assert migrations.migrate(db)["applied"] == [3,4,5,6,7]
     row = db.execute("SELECT * FROM documents").fetchone()
     assert tuple(row)[:len(prior)] == prior
     assert (row["minhash3"],row["shingles3"]) == signature3("red dial green clock")
@@ -173,7 +173,7 @@ def test_90_backfill_and_search_without_recomputing(tmp_path, cli, monkeypatch):
             local_import(db, material(batch, "C", text))
         old = json.loads(db.execute("SELECT minhash3 FROM documents").fetchone()[0])
         db.execute("UPDATE documents SET minhash3=?", (json.dumps(old["sketch"]),))
-        assert migrations.migrate(db)["applied"] == [4,5,6]
+        assert migrations.migrate(db)["applied"] == [4,5,6,7]
         assert db.execute("SELECT count(*) FROM passage_anchor_counts").fetchone()[0] > 0
         private(batch,cli,db,words(900))
         calls = []
