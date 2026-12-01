@@ -73,6 +73,13 @@ def test_369_load_once_and_restore(monkeypatch, tmp_path):
         assert state["threads"] == 4
         assert adapter.last_timings["lock_ms"] == adapter.last_timings["load_ms"] == 0
         assert nltk.data.path == ["before"] and nltk.download is original_download
+        def fail_alignment(*args, **kwargs):
+            assert nltk.data.path == [str(tmp_path / "nltk")]
+            raise RuntimeError("synthetic alignment failure")
+        w.align = fail_alignment
+        with pytest.raises(RuntimeError, match="synthetic alignment failure"):
+            adapter.transcribe("3", language="en", min_speakers=1, max_speakers=2)
+        assert nltk.data.path == ["before"] and nltk.download is original_download
     finally:
         adapter.close()
     assert state["threads"] == 2 and adapter.scratch is None
