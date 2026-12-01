@@ -149,3 +149,26 @@ def test_371_staging_and_bench_deletion(packages):  # noqa: F811
     assert (output / "R0001.hyp.json").exists()
     invoke("consent", "revoke", "--subject", "FAM-T001", "--person", "FINCH", "--scope", "retention", "--viewer", "OWNER")
     assert not output.exists() and not stage.exists()
+
+
+def test_369_command_closes_on_second_package_failure(packages, monkeypatch):  # noqa: F811
+    from dpe.asr.mock import MockTranscriber
+    from dpe.asr.registry import REGISTRY
+    path, invoke, folder = packages
+    del path
+    fixture_root = folder / "asr"
+    builder.build_asr(fixture_root)
+    calls = []
+    class RecordingMock(MockTranscriber):
+        def transcribe(self, *args, **kwargs):
+            calls.append("call")
+            if calls.count("call") == 2:
+                raise DPEError("fixture failure")
+            return super().transcribe(*args, **kwargs)
+        def close(self):
+            calls.append("close")
+    monkeypatch.setitem(REGISTRY, "mock", RecordingMock)
+    error = invoke("recording", "transcribe", fixture_root, "--subject", "FAM-T001", "--viewer", "OWNER",
+                   "--engine", "mock", code=2)
+    assert "fixture failure" in error
+    assert calls == ["call", "call", "close"]
