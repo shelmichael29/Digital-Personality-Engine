@@ -117,6 +117,11 @@ def test_371_bench_hypotheses_and_deletion(tmp_path, monkeypatch):
     args = SimpleNamespace(ref=references, hyp_out=tmp_path / "output", engine="mock", language="en", collar_ms=250, threads=2)
     result = bench(args, db=PublicDB())
     assert result["combined"]["method"] == "micro-average"
+    combined = result["combined"]
+    assert combined["wer_errors"] == sum(sum(r["wer"][k] for k in ("substitutions", "deletions", "insertions"))
+                                          for r in result["recordings"])
+    assert combined["wer"] == combined["wer_errors"] / combined["wer_reference_words"]
+    assert combined["der"] == combined["der_error_ms"] / combined["der_reference_speaker_ms"]
     assert set(result["machine"]) == {"cpu_model", "logical_cpus", "ram_bytes", "threads", "peak_rss_bytes"}
     assert len(result["recordings"]) == 2
     for row in result["recordings"]:
