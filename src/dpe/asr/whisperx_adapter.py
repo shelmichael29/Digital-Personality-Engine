@@ -114,12 +114,12 @@ class WhisperXTranscriber:
             if self.previous_threads is not None:
                 self.torch.set_num_threads(self.previous_threads)
                 self.previous_threads = None
-            if self.torch.cuda.is_available():
-                self.torch.cuda.empty_cache()
-        self.torch = None
         self.vad = None
         self.info = None
         gc.collect()
+        if self.torch is not None and self.torch.cuda.is_available():
+            self.torch.cuda.empty_cache()
+        self.torch = None
         if self.scratch is not None:
             self.scratch.cleanup()
             self.scratch = None
