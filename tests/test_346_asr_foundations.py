@@ -86,7 +86,15 @@ def test_351_mixed_and_missing_speaker_rules():
 
 
 def test_349_model_lock_validation(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from dpe.asr import whisperx_adapter
     from dpe.asr.whisperx_adapter import check_models
+    monkeypatch.setattr(whisperx_adapter.shutil, "which",
+                        lambda name: "/fixture/ffmpeg" if os.environ.get("PATH") else None)
+    monkeypatch.setattr(whisperx_adapter.subprocess, "run",
+                        lambda *args, **kwargs: SimpleNamespace(stdout="ffmpeg version fixture\n"))
+    with pytest.raises(DPEError, match="missing asr"):
+        check_models(tmp_path)
     for folder in ("asr/fixture", "align/en", "diarize"):
         directory = tmp_path / folder
         directory.mkdir(parents=True)
