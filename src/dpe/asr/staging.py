@@ -138,11 +138,13 @@ def assign(db, db_path, args, access):
 
 
 def staging_command(db, db_path, args, access):
-    require_access(db, access, admin=args.operation == "discard")
+    require_access(db, access, admin=True)
     directory = root(db_path, args.subject)
     selected = [inside(directory, identifier(args.key))] if args.operation != "list" else sorted(directory.iterdir())
     result = []
     for path in selected:
+        if args.operation == "list" and not (path / "recording.json").is_file():
+            continue
         if not path.is_dir():
             raise DPEError("staged recording unavailable")
         manifest = read_json(inside(path, "recording.json"))

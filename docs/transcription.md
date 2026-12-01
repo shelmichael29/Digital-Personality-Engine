@@ -51,7 +51,7 @@ Keep the complete community-1 snapshot together so `$model` references resolve t
 
 Run `dpe asr check --model-dir DIR --write-lock` to record every model-file hash and available revision metadata. Later `dpe asr check --model-dir DIR` verifies the same bytes and reports the FFmpeg version. Transcription requires a matching lock.
 
-Model loading and inference set `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`, `HF_DATASETS_OFFLINE`, `HF_HUB_DISABLE_TELEMETRY`, and `DO_NOT_TRACK`. Pyannote metrics telemetry is disabled. Socket connect, connection creation and hostname lookup are intercepted for the full local adapter invocation. An attempted host appears in the resulting error and aborts staging. Environment variables and socket functions are restored on success and exceptions. Temporary library caches are removed after the run. Diarization intervals also provide VAD intervals, avoiding a separate VAD model download. Speaker embeddings are never requested or persisted.
+Model loading and inference set `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`, `HF_DATASETS_OFFLINE`, `HF_HUB_DISABLE_TELEMETRY`, and `DO_NOT_TRACK`. Pyannote metrics telemetry is disabled. Socket connect, connection creation and hostname lookup are intercepted for the full local adapter invocation. Every attempted host is recorded by the guard. Context exit aborts staging even when a library catches the initial network error. AF_UNIX attempts report the full path. Environment variables and socket functions are restored on success and exceptions. Temporary library caches are removed after the run. Diarization intervals also provide VAD intervals, avoiding a separate VAD model download. Speaker embeddings are never requested or persisted.
 
 ## Private recording flow
 
@@ -64,7 +64,7 @@ dpe recording assign-speakers KEY --subject ID --viewer OWNER --map UNKNOWN_1=LA
 dpe recording import VAULT/staging/ID/KEY --subject ID --viewer OWNER
 ```
 
-Transcription creates a v2 staged package inside the vault. It contains only `recording.json`, `transcript.json` and `staging.json`. Originals stay in the operator's package folder and are rehashed at import. All output speaker labels start as `UNKNOWN_n`. Numbering continues across files while each file's engine labels remain independent. A human maps labels to declared participants. Use `--merge` when assigning several diarized labels to one declared participant. `--single-speaker` requires exactly one engine label and one declared participant. Unmapped labels remain recording-local unknown speakers and contribute no subject evidence.
+Transcription creates a v2 staged package inside the vault. It contains only `recording.json`, `transcript.json` and `staging.json`. Originals stay in the operator's package folder and are rehashed at import. All output speaker labels start as `UNKNOWN_n`. Numbering continues across files while each file's engine labels remain independent. All staging list, show, discard and mapping operations require an owner or executor. A human maps labels to declared participants. Use `--merge` when assigning several diarized labels to one declared participant. `--single-speaker` requires exactly one engine label and one declared participant. Unmapped labels remain recording-local unknown speakers and contribute no subject evidence.
 
 Words without a speaker inherit the segment majority. When fewer than 80 percent of timed words agree, split at speaker changes. Short split pieces and mixed pieces receive uncertain labels. Missing speaker information adds `no_speaker`; other diarization uncertainty adds `diarization_uncertain`. M5's confidence and overlap quarantine rules still apply. Segment confidence is the mean of available word probabilities. Missing word times remain null.
 
@@ -72,7 +72,7 @@ Successful import removes staging unless `--keep-staged` is supplied. Capture or
 
 ## Measurement
 
-`dpe asr bench --engine mock --ref PACKAGES --hyp-out OUTPUT` runs the same adapter flow against human dpe_json references. Personal reports belong under `VAULT/eval/asr/`. Reports record engine metadata, model lock hash, device, machine, collar and overlap policy.
+`dpe asr bench --engine mock --ref PACKAGES --hyp-out OUTPUT` runs the same adapter flow against human dpe_json references. Personal reports require their family vault through `--db` and belong under `VAULT/eval/asr/`. A public database accepts a recording benchmark only when its subject is registered there as a public subject. Reports record engine metadata, model lock hash, device, machine, collar and overlap policy.
 
 WER uses word-level Levenshtein distance after case folding, punctuation removal and whitespace normalization. Numbers remain as written. WER is `(substitutions + deletions + insertions) / reference words`. It is undefined for an empty reference. DER reports missed speech, false alarm and speaker confusion divided by reference speaker time. The default 250 ms collar excludes each side of every reference boundary. Overlapping speech is scored. Speaker labels are mapped optimally one-to-one by exhaustive assignment with at most eight speakers on either side. Word timing coverage counts hypothesis words having both start and end times. RTF is wall time divided by audio time.
 

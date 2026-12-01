@@ -103,6 +103,12 @@ def test_353_staging_private_files(packages):  # noqa: F811
     staged = Path(result["packages"][0]["staged"])
     assert staged == path.parent / "staging" / builder.SUBJECT / "R0001"
     assert {p.name for p in staged.iterdir()} == {"recording.json", "transcript.json", "staging.json"}
+    for operation, extra in (("list", ()), ("show", ("R0001",))):
+        assert "owner or executor required" in invoke(
+            "recording", "staging", operation, *extra, "--subject", builder.SUBJECT, "--viewer", "MEMBER", code=2)
+    leftover = staged.parent / "interrupted-temp"
+    leftover.mkdir()
+    assert len(invoke("recording", "staging", "list", "--subject", builder.SUBJECT, "--viewer", "OWNER")["staged"]) == 1
     assert "fictional dial" not in json.dumps(result)
     if os.name == "posix":
         assert staged.stat().st_mode & 0o777 == 0o700
@@ -261,12 +267,25 @@ def test_362_external_extra_speaker_incident(packages, monkeypatch):  # noqa: F8
         assert db.execute("SELECT command FROM access_log WHERE command='asr_speaker_count_incident'").fetchone()
 
 
-def test_364_bench_vault_boundary_and_deletion(packages):  # noqa: F811
+def test_364_bench_vault_boundary_and_deletion(packages, monkeypatch):  # noqa: F811
     path, invoke, root = packages
     package = audio_only_mock(root)
     builder.edit(package, lambda m: m.update(transcript=dict(path="reference.json", format="dpe_json", method="human")))
     (package / "reference.json").write_text(json.dumps({"segments": [dict(start_ms=0, end_ms=2000, speaker="FINCH", text="The fictional dial turned.")]}))
     args = ("asr", "bench", "--engine", "mock", "--ref", package, "--viewer", "OWNER")
+    public = path.parent / "public.sqlite"
+    invoke("db", "migrate", "--db", public)
+    outside = root / "outside-family-vault"
+    from pathlib import Path
+    original_open = Path.open
+    def guarded_audio(path, *args, **kwargs):
+        assert path.suffix != ".wav", "family audio read through public bench"
+        return original_open(path, *args, **kwargs)
+    with monkeypatch.context() as patcher:
+        patcher.setattr(Path, "open", guarded_audio)
+        assert "personal recordings must be benchmarked inside their family vault (--db VAULT)" in invoke(
+            *args, "--db", public, "--hyp-out", outside, code=2)
+    assert not outside.exists()
     assert "inside the vault" in invoke(*args, "--hyp-out", root / "reports", code=2)
     output = path.parent / "eval/asr/fixture"
     report = invoke(*args, "--hyp-out", output)

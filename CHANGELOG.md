@@ -1,6 +1,6 @@
 # 0.5.1
 
-Adds offline local transcription with explicit speaker assignment, private staging and deletion coverage, word timings and engine provenance, v2 recordings with unambiguous multi-file timelines, and local WER/DER benchmarks. WhisperX is an optional extra. Schema 7 adds transcription provenance, words and the external-ASR allow-list.
+Adds offline local transcription with explicit speaker assignment, private staging and deletion coverage, word timings and engine provenance, v2 recordings with unambiguous multi-file timelines, and local WER/DER benchmarks. WhisperX is an optional extra. Schema 7 adds transcription provenance, words and the external-ASR allow-list. Bench requires the correct vault, staging is owner/executor-only, and offline execution rejects attempted networking even when a library catches the error. Diarization-derived VAD preserves upstream chunk packing.
 
 # 0.5.0
 

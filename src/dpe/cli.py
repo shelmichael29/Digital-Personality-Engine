@@ -214,7 +214,7 @@ def dispatch(db, a, path=None):
     if cmd == "recording":
         if not family:
             raise DPEError("family vault required")
-        return recording_command(db, a, path, cli_access(db, a, admin=a.action != "staging" or a.operation == "discard"), vault)
+        return recording_command(db, a, path, cli_access(db, a, admin=True), vault)
     if cmd in VAULT_COMMANDS:
         access = cli_access(db, a, admin=is_admin(a)) if family else None
         return vault_command(db, a, path, access, family)

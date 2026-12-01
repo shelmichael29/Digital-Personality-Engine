@@ -80,6 +80,15 @@ def bench(args, *, db=None, db_path=None, access=None):
     from .registry import preflight
     from dpe.vault.access import audit
 
+    packages = package_directories(args.ref)
+    manifests = [(package, _load_package(package, verify_audio=False)) for package in packages]
+    if not access:
+        for _, manifest in manifests:
+            if db is None or not db.execute(
+                "SELECT 1 FROM subjects WHERE id=? AND subject_kind='public_figure'",
+                (manifest["subject_id"],),
+            ).fetchone():
+                raise DPEError("personal recordings must be benchmarked inside their family vault (--db VAULT)")
     adapter = adapter_for(args)
     output = args.hyp_out.resolve()
     if access:
@@ -93,8 +102,7 @@ def bench(args, *, db=None, db_path=None, access=None):
             raise DPEError("ASR bench path reserved by a deletion tombstone")
     require_ignored(output, "ASR bench output", directory=True)
     reports = []
-    for package in package_directories(args.ref):
-        manifest = _load_package(package, verify_audio=False)
+    for package, manifest in manifests:
         if access:
             preflight(adapter, db, access, manifest)
         manifest, assets, _, _, _, _ = load_package(package)

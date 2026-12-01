@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 from dpe.errors import DPEError
 from dpe.eval.storage import canonical, write_json
@@ -49,6 +50,31 @@ def check_models(directory, *, write_lock=False):
         except (OSError, ValueError):
             raise DPEError("ASR models: missing or mismatching models.lock.json") from None
     return dict(payload, ffmpeg=version)
+
+
+def diarization_intervals(intervals, chunk_size=30):
+    """Union speech and split long islands at available turn boundaries."""
+    if chunk_size <= 0:
+        raise DPEError("VAD chunk size must be positive")
+    ordered = sorted(intervals)
+    boundaries = sorted({point for interval in ordered for point in interval})
+    union = []
+    for start, end in ordered:
+        if start < 0 or end <= start:
+            raise DPEError("VAD: invalid diarization interval")
+        if union and start <= union[-1][1]:
+            union[-1] = (union[-1][0], max(union[-1][1], end))
+        else:
+            union.append((start, end))
+    prepared = []
+    for start, end in union:
+        while end - start > chunk_size:
+            candidates = [point for point in boundaries if start < point <= start + chunk_size]
+            boundary = max(candidates, default=start + chunk_size)
+            prepared.append(SimpleNamespace(start=start, end=boundary, speaker=None))
+            start = boundary
+        prepared.append(SimpleNamespace(start=start, end=end, speaker=None))
+    return prepared
 
 
 class WhisperXTranscriber:
@@ -100,7 +126,6 @@ class WhisperXTranscriber:
                     diarizer = DiarizationPipeline(str(root / "diarize" / "config.yaml"), device=device, cache_dir=scratch)
                     diarization = diarizer(audio, min_speakers=min_speakers, max_speakers=max_speakers, return_embeddings=False)
                     from whisperx.vads.vad import Vad
-                    from types import SimpleNamespace
 
                     class LocalVad(Vad):
                         @staticmethod
@@ -108,24 +133,9 @@ class WhisperXTranscriber:
                             return samples
 
                         def __call__(self, samples):
-                            intervals = []
-                            for row in diarization.sort_values("start").itertuples():
-                                if intervals and row.start <= intervals[-1].end:
-                                    intervals[-1].end = max(intervals[-1].end, row.end)
-                                else:
-                                    intervals.append(SimpleNamespace(start=row.start, end=row.end, speaker=None))
-                            return intervals
-
-                        @staticmethod
-                        def merge_chunks(segments, chunk_size, onset, offset):
-                            chunks = []
-                            for segment in segments:
-                                start = segment.start
-                                while start < segment.end:
-                                    end = min(start + chunk_size, segment.end)
-                                    chunks.append(dict(start=start, end=end, segments=[(start, end)]))
-                                    start = end
-                            return chunks
+                            return diarization_intervals(
+                                [(row.start, row.end) for row in diarization.itertuples()]
+                            )
 
                     pipeline = whisperx.load_model(str(root / "asr" / model), device, compute_type=compute,
                                                   language=language, local_files_only=True, vad_model=LocalVad(.5))
@@ -136,7 +146,7 @@ class WhisperXTranscriber:
                     assigned = whisperx.assign_word_speakers(diarization, aligned)
             versions = ";".join(f"{name}=={importlib.metadata.version(name)}" for name in
                                 ("whisperx", "faster-whisper", "pyannote.audio"))
-            self.info = EngineInfo("whisperx", versions, model, str(root / "align" / language), "community-1",
+            self.info = EngineInfo("whisperx", versions, model, f"align/{language}", "community-1",
                                    lock["model_revisions"], lock["combined_sha256"], device, compute)
             segments, speakers = [], []
             for raw in assigned["segments"]:

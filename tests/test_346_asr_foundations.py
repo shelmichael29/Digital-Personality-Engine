@@ -12,6 +12,9 @@ from dpe.asr.metrics import der, wer
 from dpe.asr.mock import MockTranscriber
 from dpe.asr.offline import offline
 from dpe.errors import DPEError
+from test_302_vaults import family  # noqa: F401
+from test_305_recording_packages import builder, packages  # noqa: F401
+from test_342_asr_packages import audio_only_mock
 
 
 def test_346_closed_result_and_hash_bound_mock(tmp_path):
@@ -29,7 +32,7 @@ def test_346_closed_result_and_hash_bound_mock(tmp_path):
         adapter.transcribe(audio, language="en", min_speakers=1, max_speakers=2)
 
 
-def test_348_offline_guard_restores_environment_and_sockets():
+def test_348_offline_guard_restores_environment_and_sockets(packages, monkeypatch):  # noqa: F811
     before = {key: os.getenv(key) for key in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_DATASETS_OFFLINE")}
     functions = socket.create_connection, socket.getaddrinfo, socket.socket.connect
     for attempt in (lambda: socket.create_connection(("fixture.invalid", 443)),
@@ -40,6 +43,32 @@ def test_348_offline_guard_restores_environment_and_sockets():
                 attempt()
         assert before == {key: os.getenv(key) for key in before}
         assert functions == (socket.create_connection, socket.getaddrinfo, socket.socket.connect)
+
+    from dpe.asr.mock import MockTranscriber
+    from dpe.asr.registry import REGISTRY
+    path, invoke, root = packages
+    package = audio_only_mock(root)
+    class SwallowsNetwork(MockTranscriber):
+        def transcribe(self, *args, **kwargs):
+            try:
+                socket.create_connection(("swallowed.invalid", 443))
+            except Exception:
+                pass
+            return TranscriptResult("en", 1000, [], [])
+    monkeypatch.setitem(REGISTRY, "mock", SwallowsNetwork)
+    error = invoke("recording", "transcribe", package, "--subject", builder.SUBJECT,
+                   "--viewer", "OWNER", "--engine", "mock", code=2)
+    assert "network access attempted during offline transcription: swallowed.invalid" in error
+    assert not (path.parent / "staging").exists()
+    assert before == {key: os.getenv(key) for key in before}
+    assert functions == (socket.create_connection, socket.getaddrinfo, socket.socket.connect)
+    with pytest.raises(DPEError, match="/tmp/fictional-asr.sock"):
+        with offline():
+            try:
+                socket.socket.connect(object(), "/tmp/fictional-asr.sock")
+            except DPEError:
+                pass
+    assert functions == (socket.create_connection, socket.getaddrinfo, socket.socket.connect)
 
 
 def test_350_labels_stay_recording_and_asset_local():

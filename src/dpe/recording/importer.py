@@ -332,8 +332,8 @@ def save_transcript_metadata(db, source, doc, data, package, staging):
         containing = [row for row in segments if row["speaker_id"] == speaker
                       and row["start_ms"] <= cue["start_ms"] + offset and row["end_ms"] >= cue["end_ms"] + offset]
         if not containing:
-            continue
-        # Shared segmentation may split a long turn. Distribute its words in order.
+            raise DPEError("transcript words: cue has no containing segment")
+        # Shared chunks retain the turn's time range. Keep its ordered words on the first chunk.
         row = containing[0]
         for word in cue.get("words", []):
             ordinals[row["id"]] += 1
