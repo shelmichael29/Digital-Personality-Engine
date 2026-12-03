@@ -76,7 +76,21 @@ Successful import removes staging unless `--keep-staged` is supplied. Capture or
 
 `dpe asr bench --engine mock --ref PACKAGES --hyp-out OUTPUT` runs the same adapter flow against human dpe_json references. Personal reports require their family vault through `--db` and belong under `VAULT/eval/asr/`. A public database accepts a recording benchmark only when its subject is registered there as a public subject. Reports record engine metadata, model lock hash, device, machine, collar and overlap policy.
 
-WER uses word-level Levenshtein distance after case folding, punctuation removal and whitespace normalization. Numbers remain as written. WER is `(substitutions + deletions + insertions) / reference words`. It is undefined for an empty reference. DER reports missed speech, false alarm and speaker confusion divided by reference speaker time. The default 250 ms collar excludes each side of every reference boundary. Overlapping speech is scored. Speaker labels are mapped optimally one-to-one by exhaustive assignment with at most eight speakers on either side. Word timing coverage counts hypothesis words having both start and end times. RTF is wall time divided by audio time.
+WER is `(substitutions + deletions + insertions) / reference words`. It is undefined for an empty reference. Normalization casefolds text, turns Unicode dash punctuation into spaces, removes other punctuation and splits on whitespace. Numbers remain as written. For example, `real-world` matches `real world`. Apostrophes are removed without expanding contractions, so `he is` versus `he's` still costs one substitution and one deletion. The word-level alignment can match two adjacent tokens to one token at zero cost when their concatenation is identical, in either direction. For example, `to-night` matches `tonight` and `may be` matches `maybe`. The reference word count stays the denominator and `compound_matches` counts these alignments.
+
+Read **clean WER** for content accuracy in memory and retrieval, **verbatim WER** for fidelity to speaking style, and **scorable WER** to see the effect of excluding buried speech. Verbatim counts every reference word. Scorable skips reference segments marked `unscorable` and discounts an aligned insertion when its word midpoint falls within an excluded span, using the segment midpoint if either word timestamp is missing. Clean uses `clean_text` where annotated on the remaining reference, with repeats and immediately corrected restarts removed. Each combined rate pools its corresponding errors and reference words across recordings.
+
+DER reports missed speech, false alarm and speaker confusion divided by reference speaker time. All reference segments contribute, including those marked unscorable for WER. The default 250 ms collar excludes each side of every reference boundary. Overlapping speech is scored. Speaker labels are mapped optimally one-to-one by exhaustive assignment with at most eight speakers on either side. Word timing coverage counts hypothesis words having both start and end times. RTF is wall time divided by audio time.
+
+Rescore saved benchmark hypotheses locally without loading models or opening reference audio.
+
+```sh
+dpe asr score --ref REFERENCE_PACKAGES --hyp SAVED_HYPOTHESES --out PRIVATE_SCORE_DIR --collar-ms 250
+```
+
+The command writes `score.json` and `score.md`, lists missing and unmatched hypotheses, and records the input directory and SHA-256 of each scored hypothesis. It recomputes the speaker mapping from the reference and hypothesis segments. Use `--json` for JSON on stdout. Compare WER across transcription runs only after scoring their hypotheses against the same reference for the same audio window.
+
+In a family vault, owner or executor access and active capture and retention consent are required. Outputs belong under `VAULT/eval/asr/` and follow vault deletion rules. The input hypothesis and output paths must be Git-ignored or outside a worktree. A family bench output can be reused when the existing hypotheses have the same recording and participant provenance.
 
 ## Public material and future hosted adapters
 

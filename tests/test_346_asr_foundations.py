@@ -84,7 +84,7 @@ def test_350_labels_stay_recording_and_asset_local():
 
 def test_363_hand_computed_metrics():
     assert wer("Fictional red dial", "fictional blue dial") == dict(wer=1/3, substitutions=1, deletions=0,
-                                                                     insertions=0, reference_words=3)
+                                                                     insertions=0, reference_words=3, compound_matches=0)
     assert wer("red dial", "")["deletions"] == 2
     ref = [dict(start_ms=0, end_ms=2000, speaker="A"), dict(start_ms=2000, end_ms=4000, speaker="B")]
     hyp = [dict(start_ms=0, end_ms=2000, speaker="B"), dict(start_ms=2000, end_ms=4000, speaker="A")]

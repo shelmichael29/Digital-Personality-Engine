@@ -69,7 +69,7 @@ def regions(asset, field, default_boot, uncertainty):
     return sorted(result, key=lambda region: region["ordinal"])
 
 
-def asset_data(directory, asset, field, boot, uncertainty, original=None):
+def asset_data(directory, asset, field, boot, uncertainty, original=None, *, read_audio=True):
     keys(asset, field, "path sha256 format sample_rate channels offset_ms duration_ms regions")
     path = Path(original) if original is not None else contained_path(directory, asset["path"], field + ".path")
     if original is None and (not path.resolve().is_relative_to((directory / "audio").resolve()) or Path(asset["path"]).parts[0] != "audio"):
@@ -79,21 +79,22 @@ def asset_data(directory, asset, field, boot, uncertainty, original=None):
     for name in ("sample_rate", "channels", "duration_ms"):
         integer(asset[name], field + "." + name, 1)
     integer(asset["offset_ms"], field + ".offset_ms")
-    try:
-        with path.open("rb") as stream:
-            sha = hashlib.file_digest(stream, "sha256").hexdigest()
-        if sha != asset["sha256"]:
-            raise DPEError(f"{field}.sha256: file hash mismatch")
-        playable = kind == "wav_pcm16"
-        if playable:
-            with wave.open(str(path), "rb") as wav:
-                if (wav.getframerate() != asset["sample_rate"] or wav.getnchannels() != asset["channels"]
-                        or wav.getsampwidth() != 2 or wav.getcomptype() != "NONE"
-                        or abs(wav.getnframes() * 1000 - asset["duration_ms"] * wav.getframerate())
-                        > 50 * wav.getframerate()):
-                    raise DPEError(f"{field}: WAV metadata does not match")
-    except (OSError, EOFError, wave.Error):
-        raise DPEError(f"{field}.path: unreadable audio file") from None
+    playable = kind == "wav_pcm16"
+    if read_audio:
+        try:
+            with path.open("rb") as stream:
+                sha = hashlib.file_digest(stream, "sha256").hexdigest()
+            if sha != asset["sha256"]:
+                raise DPEError(f"{field}.sha256: file hash mismatch")
+            if playable:
+                with wave.open(str(path), "rb") as wav:
+                    if (wav.getframerate() != asset["sample_rate"] or wav.getnchannels() != asset["channels"]
+                            or wav.getsampwidth() != 2 or wav.getcomptype() != "NONE"
+                            or abs(wav.getnframes() * 1000 - asset["duration_ms"] * wav.getframerate())
+                            > 50 * wav.getframerate()):
+                        raise DPEError(f"{field}: WAV metadata does not match")
+        except (OSError, EOFError, wave.Error):
+            raise DPEError(f"{field}.path: unreadable audio file") from None
     return dict(asset, path=path, playable=playable, regions=regions(asset, field + ".regions", boot, uncertainty))
 
 
@@ -118,17 +119,17 @@ def participants(data):
     return labels
 
 
-def load_package(directory, *, originals=None):
+def load_package(directory, *, originals=None, read_audio=True):
     directory = Path(directory)
     try:
-        return _load_package(directory, originals=originals)
+        return _load_package(directory, originals=originals, read_audio=read_audio)
     except DPEError as exc:
         raise DPEError(f"{directory.name}: {exc}") from None
     except (OSError, UnicodeError):
         raise DPEError(f"{directory.name}: package file unreadable") from None
 
 
-def _load_package(directory, *, verify_audio=True, originals=None):
+def _load_package(directory, *, verify_audio=True, originals=None, read_audio=True):
     raw = contained_path(directory, "recording.json", "manifest").read_bytes()
     data = json_data(raw, "manifest")
     keys(data, "manifest", "package_version recording_key subject_id captured_by device capture_start_utc "
@@ -179,7 +180,7 @@ def _load_package(directory, *, verify_audio=True, originals=None):
     if not verify_audio:
         return data
     assets = [asset_data(directory, asset, f"audio[{i}]", device.get("boot_id"), uncertainty or 0,
-                         originals[i - 1] if originals is not None else None)
+                         originals[i - 1] if originals is not None else None, read_audio=read_audio)
               for i, asset in enumerate(audio, 1)]
     if data["package_version"] == 2:
         intervals = sorted((a["offset_ms"], a["offset_ms"] + a["duration_ms"], i) for i, a in enumerate(assets))
@@ -209,7 +210,7 @@ def _load_package(directory, *, verify_audio=True, originals=None):
     parsed_text = normalize(decode(content, "transcript"))
     if data["package_version"] == 2 and transcript["format"] == "dpe_json":
         from dpe.eval.storage import canonical
-        list(json_cues(parsed_text))
+        list(json_cues(parsed_text, transcript["method"]))
         parsed = json_data(content, "transcript")
         for segment in parsed["segments"]:
             index = timeline_asset(assets, segment["start_ms"], segment["end_ms"])
