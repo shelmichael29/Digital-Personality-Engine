@@ -123,6 +123,7 @@ Manual model check after review, with operator-prepared reference packages and l
 
 ```sh
 dpe asr bench --engine whisperx --model-dir DIR --ref REFERENCE_PACKAGES --hyp-out PRIVATE_REPORT_DIR --viewer OWNER
+dpe asr score --ref REFERENCE_PACKAGES --hyp PRIVATE_REPORT_DIR --out PRIVATE_SCORE_DIR --viewer OWNER
 ```
 
 Personal benchmark output must be inside `<vault dir>/eval/asr/`. Use `--threads N` to control CPU parallelism. The benchmark saves each hypothesis and separates model-loading time from inference RTF.

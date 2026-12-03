@@ -4,6 +4,7 @@ import html
 import re
 from dataclasses import dataclass
 
+from dpe.asr.metrics import normalized_words
 from dpe.errors import DPEError
 from dpe.ingest.manifest import json_data, keys, string
 from dpe.ingest.readers import bracket_turns, segment_turns
@@ -75,16 +76,27 @@ def probability(value, field):
         raise DPEError(f"{field}: expected probability from 0 to 1")
 
 
-def json_cues(text):
+def json_cues(text, method=None):
     data = json_data(text.encode(), "transcript")
     keys(data, "transcript", "segments")
     if not isinstance(data["segments"], list):
         raise DPEError("transcript.segments: expected array")
     for number, segment in enumerate(data["segments"], 1):
         field = f"transcript.segments[{number}]"
-        keys(segment, field, "start_ms end_ms speaker text", "confidence words asset")
+        keys(segment, field, "start_ms end_ms speaker text", "confidence words asset clean_text unscorable")
         label = string(segment["speaker"], field + ".speaker")
         body = string(segment["text"], field + ".text")
+        for key in ("clean_text", "unscorable"):
+            if key in segment and method != "human":
+                raise DPEError(f"{field}.{key}: allowed only for human transcripts")
+        if "unscorable" in segment and type(segment["unscorable"]) is not bool:
+            raise DPEError(f"{field}.unscorable: expected boolean")
+        if "clean_text" in segment:
+            clean = string(segment["clean_text"], field + ".clean_text")
+            original = iter(normalized_words(body))
+            for token in normalized_words(clean):
+                if token not in original:
+                    raise DPEError(f"{field}.clean_text: token {token!r} is out of order or absent from text")
         start = integer(segment["start_ms"], field + ".start_ms")
         end = integer(segment["end_ms"], field + ".end_ms")
         confidence = segment.get("confidence")
@@ -107,7 +119,7 @@ def json_cues(text):
 def read_turns(text, kind, speakers, method, *, end_ms=None, unlabeled=False, asset_for=None):
     if kind == "bracket":
         return text, bracket_turns(text, speakers, method, "transcript", unlabeled=unlabeled, end_ms=end_ms)
-    raw = json_cues(text) if kind == "dpe_json" else captions(text, kind)
+    raw = json_cues(text, method) if kind == "dpe_json" else captions(text, kind)
     joined = []
     for index, cue in enumerate(raw, 1):
         if asset_for is not None:

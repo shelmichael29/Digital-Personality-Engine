@@ -182,17 +182,34 @@ def affected_runs(db_path, record):
             hit = True
         if hit:
             affected.append(rel)
-    for path in sorted(inside(root, "eval", "asr").rglob("report.json")):
-        try:
-            report = read_json(path)
-            hit = any(row.get("subject_id") == sid and (
-                row.get("recording_key") == record["key"] if record["kind"] == "recording" else
-                any(p.get("person_key") == record["key"] for p in row.get("declared_participants", [])))
-                for row in report.get("recordings", []))
-        except DPEError:
-            hit = True
-        if hit:
-            affected.append(path.parent.relative_to(root).as_posix())
+    asr_root = inside(root, "eval", "asr")
+    asr_dirs = {path.parent for pattern in ("report.json", "score.json", "*.hyp.json")
+                for path in asr_root.rglob(pattern)}
+    for directory in sorted(asr_dirs):
+        relative = directory.relative_to(root).as_posix()
+        eval_run_path(db_path, sid, relative)
+        hypotheses = {path.name for path in directory.glob("*.hyp.json")}
+        for filename in ("report.json", "score.json"):
+            path = directory / filename
+            if not path.exists():
+                continue
+            try:
+                recordings = read_json(path)["recordings"]
+                hit = any(row["subject_id"] == sid and (
+                    row["recording_key"] == record["key"] if record["kind"] == "recording" else
+                    any(p.get("person_key") == record["key"] for p in row["declared_participants"]))
+                    for row in recordings)
+                if filename == "report.json":
+                    hypotheses.difference_update(row["recording_key"] + ".hyp.json" for row in recordings)
+            except (DPEError, KeyError, TypeError, AttributeError):
+                hit = True
+            if hit:
+                affected.append(relative)
+                break
+        else:
+            # A hypothesis lacking its bench manifest cannot establish which people it contains.
+            if hypotheses:
+                affected.append(relative)
     return affected
 
 
@@ -343,7 +360,7 @@ def redact_access_log(db, record):
         for row in db.execute("SELECT id,command,refs FROM access_log WHERE subject_id=?", (sid,)).fetchall():
             original = json.loads(row["refs"])
             deleted = refs if row["command"] in private_commands else {record["key"]}
-            if row["command"].startswith(("recording transcribe", "recording assign-speakers", "recording staging", "asr bench")):
+            if row["command"].startswith(("recording transcribe", "recording assign-speakers", "recording staging", "asr bench", "asr score")):
                 deleted = set(deleted) | set(record.get("affected_source_keys", []))
                 deleted.update(Path(rel).name for rel in record.get("staging", []))
             updated = [marker if ref in deleted else ref for ref in original]

@@ -1,3 +1,7 @@
+# 0.5.3
+
+Adds dash-aware WER normalization and exact compound matching, human reference annotations, verbatim, scorable and clean WER, and model-free scoring of saved hypotheses. Bench writes deletion metadata before hypothesis files. Schema stays at 7.
+
 # 0.5.2
 
 Reuses local ASR models for each command, adds locked offline NLTK sentence data and CPU thread control, and records stage timings, hardware facts, hypotheses and detailed benchmark metrics. Schema remains at 7.

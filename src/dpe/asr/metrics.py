@@ -2,35 +2,108 @@
 
 import itertools
 import unicodedata
+from difflib import SequenceMatcher
 
 from dpe.errors import DPEError
 
 
 def normalized_words(text):
-    return "".join(ch for ch in text.casefold() if not unicodedata.category(ch).startswith("P")).split()
+    categories = ((character, unicodedata.category(character)) for character in text.casefold())
+    return "".join(" " if category == "Pd" else character
+                   for character, category in categories if category == "Pd" or not category.startswith("P")).split()
 
 
 def wer(reference, hypothesis):
-    ref, hyp = normalized_words(reference), normalized_words(hypothesis)
-    # Cells contain total cost and substitution/deletion/insertion counts.
-    previous = [(i, 0, 0, i) for i in range(len(hyp) + 1)]
+    return _wer(normalized_words(reference), normalized_words(hypothesis))
+
+
+def _wer(ref, hyp, ignored=(), *, track_excluded=False):
+    # Minimize edit distance before discounting timed insertions. Keep the former
+    # S/D/I tie order, then prefer more compound matches and excluded insertions.
+    def edit(cell, operation, *, ignore=False):
+        cost, substitutions, deletions, insertions, compounds, excluded = cell
+        return (cost + 1, substitutions + (operation == "S"), deletions + (operation == "D"),
+                insertions + (operation == "I"), compounds, excluded - ignore)
+
+    def compound(cell):
+        return (*cell[:4], cell[4] - 1, cell[5])
+
+    initial = [(0, 0, 0, 0, 0, 0)]
+    for j in range(len(hyp)):
+        initial.append(edit(initial[-1], "I", ignore=j in ignored))
+    previous, two_back = initial, None
     for i, expected in enumerate(ref, 1):
-        current = [(i, 0, i, 0)]
+        current = [(i, 0, i, 0, 0, 0)]
         for j, actual in enumerate(hyp, 1):
-            if expected == actual:
-                current.append(previous[j - 1])
-                continue
-            candidates = []
-            for cell, field in ((previous[j - 1], 1), (previous[j], 2), (current[-1], 3)):
-                cost = list(cell)
-                cost[0] += 1
-                cost[field] += 1
-                candidates.append(tuple(cost))
+            diagonal = previous[j - 1]
+            matched = diagonal if expected == actual else edit(diagonal, "S")
+            candidates = [matched, edit(previous[j], "D"), edit(current[-1], "I", ignore=j - 1 in ignored)]
+            if i >= 2 and ref[i - 2] + expected == actual:
+                candidates.append(compound(two_back[j - 1]))
+            if j >= 2 and expected == hyp[j - 2] + actual:
+                candidates.append(compound(previous[j - 2]))
             current.append(min(candidates))
-        previous = current
-    total, substitutions, deletions, insertions = previous[-1]
-    return dict(wer=total / len(ref) if ref else None, substitutions=substitutions,
-                deletions=deletions, insertions=insertions, reference_words=len(ref))
+        two_back, previous = previous, current
+    total, substitutions, deletions, insertions, compounds, excluded = previous[-1]
+    score = dict(wer=(total + excluded) / len(ref) if ref else None, substitutions=substitutions,
+                deletions=deletions, insertions=insertions + excluded, reference_words=len(ref),
+                compound_matches=-compounds)
+    if track_excluded:
+        score["excluded_insertions"] = -excluded
+    return score
+
+
+def _hypothesis_words(rows, excluded):
+    tokens, ignored = [], set()
+    for row in rows:
+        words = normalized_words(row["text"])
+        if excluded:
+            segment_midpoint = (row["start_ms"] + row["end_ms"]) / 2
+            midpoints = [segment_midpoint] * len(words)
+            timed_tokens, timings = [], []
+            for word in row.get("words", []):
+                pieces = normalized_words(word["w"])
+                start, end = word.get("start_ms"), word.get("end_ms")
+                midpoint = (start + end) / 2 if start is not None and end is not None else segment_midpoint
+                timed_tokens.extend(pieces)
+                timings.extend([midpoint] * len(pieces))
+            if words == timed_tokens:
+                midpoints = timings
+            elif timed_tokens:
+                # The aligner can omit words. Preserve the transcript's tokens
+                # and use segment time where a word has no corresponding timing.
+                for i, j, size in SequenceMatcher(None, words, timed_tokens, autojunk=False).get_matching_blocks():
+                    midpoints[i:i + size] = timings[j:j + size]
+            ignored.update(len(tokens) + index for index, time in enumerate(midpoints)
+                           if any(start <= time <= end for start, end in excluded))
+        tokens.extend(words)
+    return tokens, ignored
+
+
+def recording_scores(reference, hypothesis, collar_ms):
+    def words(rows, *, clean=False):
+        return [word for row in rows for word in normalized_words(
+            row.get("clean_text", row["text"]) if clean else row["text"])]
+
+    excluded = [row for row in reference if row.get("unscorable")]
+    scorable = [row for row in reference if not row.get("unscorable")]
+    tokens, ignored = _hypothesis_words(hypothesis, [(row["start_ms"], row["end_ms"]) for row in excluded])
+    verbatim = _wer(words(reference), tokens)
+
+    def filtered(ref):
+        score = _wer(ref, tokens, ignored, track_excluded=True)
+        return dict(score, excluded_segments=len(excluded), excluded_reference_words=excluded_words)
+
+    excluded_words = len(words(excluded))
+    scorable_score = filtered(words(scorable)) if excluded else dict(
+        verbatim, excluded_segments=0, excluded_reference_words=0, excluded_insertions=0)
+    annotated = sum("clean_text" in row for row in scorable)
+    clean_score = filtered(words(scorable, clean=True)) if annotated else dict(scorable_score)
+    scores = der(reference, [dict(row, speaker=row["speaker"].removesuffix("?")) for row in hypothesis], collar_ms)
+    denominator = scores["reference_speaker_ms"]
+    scores["confusion_rate"] = scores["confusion_ms"] / denominator if denominator else None
+    return dict(wer=verbatim, wer_scorable=scorable_score,
+                wer_clean=dict(clean_score, annotated_segments=annotated), der=scores)
 
 
 def der(reference, hypothesis, collar_ms=250):

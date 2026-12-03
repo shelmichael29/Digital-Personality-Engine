@@ -52,7 +52,7 @@ def test_366_public_outputs_and_upgrade(tmp_path):
     run(legacy / "src", "seed", "import", SEED.resolve())
     before = outputs(legacy / "src", "0.5.0", 6)
     assert json.loads(run(current, "db", "migrate"))["applied"] == [7]
-    after = outputs(current, "0.5.2", 7)
+    after = outputs(current, "0.5.3", 7)
     assert before == after
 
     # Upgrade an actual M5 family database containing an imported recording.
